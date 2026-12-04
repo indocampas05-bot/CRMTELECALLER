@@ -653,6 +653,10 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
   const { user } = useAuth();
   const [queue, setQueue] = useState([]);
   const [activeLead, setActiveLead] = useState(null);
+  const lastLeadRef = useRef(null);                      // last lead the telecaller worked on (used if the selection is cleared)
+  const [savingUpdate, setSavingUpdate] = useState(false);
+  useEffect(() => { if (activeLead) lastLeadRef.current = activeLead; }, [activeLead]);
+  const updateLead = activeLead || lastLeadRef.current;  // lead that the Updates tab works on
   const [callState, setCallState] = useState('idle');
   const [elapsed, setElapsed] = useState(0);
   const [lastCallDuration, setLastCallDuration] = useState(0);
@@ -1714,32 +1718,40 @@ const handleDialpadCall = async (rawNumber) => {
   const handleSaveNotes = async () => {
     const updateText = notes.trim();
     if (!updateText) { showToast('Please enter an update.', 'error'); return; }
-    const businessLeadId = getBusinessLeadId(activeLead);
+    if (savingUpdate) return;
+
+    // use the selected lead, else the last lead the telecaller worked on
+    const targetLead = activeLead || lastLeadRef.current;
+    const businessLeadId = getBusinessLeadId(targetLead);
     if (!businessLeadId) {
-      showToast('Business Lead ID is missing. Refresh the lead list and select the lead again.', 'error');
+      showToast('Select a lead first, then save the update.', 'error');
       return;
     }
-    try {
-      // Merge UPn into the existing imported JSON; do not discard Excel columns.
-      const record = parseLeadUpdateRecord(activeLead);
-      // Include imported top-level up1..up5 fields and UPn values inside notes JSON.
-      const existingNumbers = getLeadUpdates(activeLead).map(item => item.number);
-      const nextNumber = (existingNumbers.length ? Math.max(...existingNumbers) : 0) + 1;
-      const updateKey = `UP${nextNumber}`;
-      const updatedNotes = JSON.stringify({ ...record, [updateKey]: updateText });
-      await leadService.updateLead(businessLeadId, { notes: updatedNotes });
 
-      const updatedLead = { ...activeLead, notes: updatedNotes };
+    setSavingUpdate(true);
+    try {
+      // The server appends the next UPn to the lead in MongoDB (no stale-notes overwrite).
+      const res = await leadService.addLeadUpdate(businessLeadId, updateText);
+      const saved = res?.data || res || {};
+      if (!saved.notes) throw new Error('Server did not return the saved update.');
+
+      const updatedLead = { ...targetLead, notes: saved.notes };
+      const savedLabel = getLeadUpdates(updatedLead)[0]?.label || 'update';
+
+      activeLeadRef.current = updatedLead;
       setActiveLead(updatedLead);
-      setQueue(current => current.map(lead => getBusinessLeadId(lead) === businessLeadId ? { ...lead, notes: updatedNotes } : lead));
+      setQueue(current => current.map(lead =>
+        getBusinessLeadId(lead) === businessLeadId ? { ...lead, notes: saved.notes } : lead
+      ));
       setNotes('');
       stopVoiceRecognition();
-      showToast(`Saved successfully as ${updateKey}.`, 'success');
-      // Update follow-up preview from the same lead without displaying raw JSON.
+      showToast(`Saved successfully as ${savedLabel}.`, 'success');
       setFollowUps(current => current.map(item => item.id === businessLeadId ? { ...item, note: updateText } : item));
     } catch (error) {
       console.error('Failed to save UP update:', error);
-      showToast(`Update could not be saved: ${error.message}`, 'error');
+      showToast(`Update could not be saved: ${error?.message || 'Server error'}`, 'error');
+    } finally {
+      setSavingUpdate(false);
     }
   };
 
@@ -2071,9 +2083,9 @@ const handleDialpadCall = async (rawNumber) => {
               </div>
               {isListening && <p role="status" style={{color:'#b91c1c',fontSize:12,margin:'4px 0'}}>● Listening… speak now</p>}
               {interimTranscript && <p style={{fontSize:12,color:'#64748b',margin:'4px 0'}}>Recognising: {interimTranscript}</p>}
-              <div className="ref-panel-title">Updates <span>{getLeadUpdates(activeLead).length} saved</span></div>
+              <div className="ref-panel-title">Updates <span>{getLeadUpdates(updateLead).length} saved</span></div>
               <div className="ref-updates-list">
-                {getLeadUpdates(activeLead).length ? getLeadUpdates(activeLead).map((item) => (
+                {getLeadUpdates(updateLead).length ? getLeadUpdates(updateLead).map((item) => (
                   <article className="ref-up-item" key={item.number}>
                     <strong>{item.label}</strong><p>{item.value}</p>
                   </article>
@@ -2082,7 +2094,7 @@ const handleDialpadCall = async (rawNumber) => {
               <div className="ref-up-editor">
                 <label htmlFor="telecaller-new-update">Add next update</label>
                 <textarea id="telecaller-new-update" value={notes} onChange={e => setNotes(e.target.value)} maxLength={2000} placeholder="Enter the latest customer update..." rows={3}/>
-                <div className="ref-note-footer"><span>{notes.length}/2000 · Next: UP{getLeadUpdates(activeLead).reduce((max, item) => Math.max(max, item.number), 0) + 1}</span><button onClick={handleSaveNotes} disabled={!activeLead || !notes.trim()}>Save Update</button></div>
+                <div className="ref-note-footer"><span>{notes.length}/2000 · Next: UP{getLeadUpdates(updateLead).reduce((max, item) => Math.max(max, item.number), 0) + 1}</span><button onClick={handleSaveNotes} disabled={!updateLead || !notes.trim() || savingUpdate}>{savingUpdate ? 'Saving...' : 'Save Update'}</button></div>
               </div>
             </div>}
             {detailTab === 'Call History' && <div className="ref-scroll-panel">

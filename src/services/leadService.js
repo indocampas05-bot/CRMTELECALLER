@@ -242,6 +242,25 @@ export const leadService = {
  
 
   // ============================================================
+  // ADD NEXT TELECALLER UPDATE (UPn) - saved atomically in MongoDB
+  // ============================================================
+
+  addLeadUpdate: (id, text) => {
+
+    return apiCall(
+      `/leads/${encodeURIComponent(id)}/updates`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+      }
+    ).then((result) => {
+      try { window.dispatchEvent(new Event('followups-changed')); } catch { /* ignore */ }
+      return result;
+    });
+  },
+
+
+  // ============================================================
   // DELETE LEAD
   // ============================================================
 
