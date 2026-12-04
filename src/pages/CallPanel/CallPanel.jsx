@@ -17,7 +17,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { leadService } from '../../services/leadService';
-import { swr } from '../../services/cache';
+import { swr, invalidate } from '../../services/cache';
 import { callService } from '../../services/callService';
 import { localSimCallService } from "../../services/localSimCallService";
 import { useAuth } from '../../context/AuthContext';
@@ -531,6 +531,37 @@ const OutcomeModal = ({ lead, onClose, onSave, loading }) => {
 // ─── Dialpad / Keyboard Modal ─────────────────────────────────────────────────
 // Lets the telecaller dial ANY number: tap the keypad, type on the physical
 // keyboard, or paste. Press Enter (or the Call button) to place the call.
+// Dialpad number that is not a lead yet: collect the client details and save it as a new lead.
+const NewContactForm = ({ number, districts, defaultDistrict, onSave }) => {
+  const [organization, setOrganization] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [picked, setPicked] = useState('');
+  const [saving, setSaving] = useState(false);
+  const district = picked || defaultDistrict || districts[0]?.name || '';
+  const ready = (organization.trim() || clientName.trim()) && district && !saving;
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      await onSave({ organization: organization.trim(), clientName: clientName.trim(), district });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 8, color: '#374151' }}>
+      <div className="ref-form-group"><label>Organisation / School Name</label><input id="new-contact-org" type="text" maxLength={200} value={organization} onChange={e => setOrganization(e.target.value)} placeholder="Organisation name" style={{ width: '100%', boxSizing: 'border-box', padding: 8 }} /></div>
+      <div className="ref-form-group"><label>Client Name</label><input id="new-contact-name" type="text" maxLength={100} value={clientName} onChange={e => setClientName(e.target.value)} placeholder="Contact person" style={{ width: '100%', boxSizing: 'border-box', padding: 8 }} /></div>
+      <div className="ref-form-group"><label>District</label><select id="new-contact-district" value={district} onChange={e => setPicked(e.target.value)}>{districts.map(d => <option key={d.name} value={d.name}>{d.name}</option>)}</select></div>
+      {districts.length === 0 && <p style={{ color: '#b91c1c', margin: '0 0 8px' }}>No district is assigned to you. Ask the admin to assign one, then you can save new leads.</p>}
+      <button type="button" id="new-contact-save" onClick={submit} disabled={!ready} style={{ width: '100%', padding: 10, border: 'none', borderRadius: 8, fontWeight: 700, color: '#fff', background: ready ? '#7b1113' : '#cbd5e1', cursor: ready ? 'pointer' : 'not-allowed' }}>
+        {saving ? 'Saving...' : `Save ${number} as New Lead`}
+      </button>
+    </div>
+  );
+};
+
 const DialpadModal = ({ onClose, onDial, canCall, busy }) => {
   const [num, setNum] = useState('');
   const inputRef = useRef(null);
@@ -856,7 +887,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
   // Disposition of a dialpad call whose number does not belong to any lead.
   const saveDialpadOutcome = async (dp) => {
     if (followUpDate || followUpNote.trim()) {
-      showToast('This number is not a lead, so a follow-up cannot be saved. Clear the follow-up fields and save again.', 'error');
+      showToast('To save a follow-up, first add the organisation / client name above and save the number as a new lead.', 'error');
       return;
     }
     setSavingOutcome(true);
@@ -874,6 +905,72 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
       showToast(`Save failed: ${error?.message || 'Please try again.'}`, 'error');
     } finally {
       setSavingOutcome(false);
+    }
+  };
+
+  // Save an unknown dialpad number as a lead (or reuse the lead that already has it) and
+  // attach its calls to it, so updates, follow-ups and history work like any other lead.
+  const handleSaveNewContact = async ({ organization, clientName, district }) => {
+    const dp = dialpadCallRef.current;
+    if (!dp || dp.leadId) return;
+    const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+    const wanted = last10(dp.number);
+    // what the telecaller has already typed must survive selecting the new lead
+    const typed = { outcome, remarks, followUpDate, followUpNote, notes };
+    try {
+      const found = await leadService.getLeads(0, 20, wanted);
+      let raw = (found?.content || []).find(l => [l.mobile, l.phoneNumber].some(v => last10(v) === wanted));
+      const existed = !!raw;
+      if (!raw) {
+        raw = await leadService.createLead({
+          name: clientName || organization,
+          school: organization,
+          mobile: dp.number,
+          district,
+          category: 'School',
+          status: 'New',
+          source: 'Telecaller Dialpad',
+          assignedTo: user?.username || '',
+        });
+      }
+      const lead = normalizeLead(raw);
+      const leadId = getBusinessLeadId(lead);
+      if (!leadId) throw new Error('The server did not return a Lead ID');
+
+      invalidate('callpanel-leads:');
+      setQueue(current => [lead, ...current.filter(l => getBusinessLeadId(l) !== leadId)]);
+      setQueueSegment(getQueueGroup(lead));
+      selectLeadForPanel(lead);
+      setOutcome(typed.outcome);
+      setRemarks(typed.remarks);
+      setFollowUpDate(typed.followUpDate);
+      setFollowUpNote(typed.followUpNote);
+      setNotes(typed.notes);
+
+      // From here on the current call belongs to this lead.
+      dp.leadId = leadId;
+      dialpadCallRef.current = dp;
+      setDialpadCall({ number: dp.number, leadId });
+
+      const link = { leadId, leadName: lead.name, contactPerson: clientName || lead.contactPerson };
+      try {
+        const currentId = await dp.saved;
+        const mine = await callService.getMyCalls();
+        const ids = new Set((mine || [])
+          .filter(c => !c.leadId && last10(c.calledNumber || c.leadMobile) === wanted)
+          .map(c => c.id));
+        if (currentId) ids.add(currentId);
+        await Promise.all([...ids].map(id => callService.update(id, link)));
+      } catch (error) {
+        console.error('Failed to link calls to the new lead:', error);
+        showToast(`Lead saved, but its call history could not be linked: ${error.message}`, 'error');
+        return;
+      }
+      await loadCallHistory();
+      showToast(existed ? `This number already belongs to ${lead.name}. Call linked to it.` : `${lead.name} saved as a new lead.`, 'success');
+    } catch (error) {
+      console.error('Failed to save new contact:', error);
+      showToast(`Could not save the new lead: ${error.message}`, 'error');
     }
   };
 
@@ -1903,8 +2000,15 @@ const handleDialpadCall = async (rawNumber) => {
           <h2>CALL DISPOSITION</h2>
           {dialpadCall && !dialpadCall.leadId && (
             <div style={{ margin: '0 0 10px', padding: '8px 10px', borderRadius: 8, background: '#fef3c7', color: '#92400e', fontSize: 13 }}>
-              Saving for dialpad number <b>{dialpadCall.number}</b> (not a lead).
+              New number <b>{dialpadCall.number}</b>. Add the client details to save it as a lead.
               {!callInFlight && <button type="button" onClick={clearDialpadCall} style={{ marginLeft: 8, border: 'none', background: 'transparent', textDecoration: 'underline', cursor: 'pointer', color: 'inherit' }}>Skip</button>}
+              <NewContactForm
+                key={dialpadCall.number}
+                number={dialpadCall.number}
+                districts={myDistricts}
+                defaultDistrict={selectedDistricts[0]}
+                onSave={handleSaveNewContact}
+              />
             </div>
           )}
           <div className="ref-form-group"><label>Outcome <b>*</b></label><select value={outcome} onChange={e => setOutcome(e.target.value)}>{['Interested','Not Interested','Call Back','No Answer','Converted','In Progress'].map(o => <option key={o}>{o}</option>)}</select></div>
@@ -2047,5 +2151,3 @@ const handleDialpadCall = async (rawNumber) => {
 };
 
 export default CallPanel;
-
-
