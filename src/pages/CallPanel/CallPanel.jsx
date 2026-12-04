@@ -756,7 +756,8 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
     if (st === 'CONNECTED') {
       wasConnectedRef.current = true;
-      if (changed && Number.isFinite(duration)) setElapsed(duration);
+      // the server counts the talk time (hold excluded); sync the timer with it on every poll
+      if ((changed || duration > 0) && Number.isFinite(duration)) setElapsed(duration);
       setCallState('connected');
       setIsCallActive(true);
       if (changed) showToast(`Call connected with ${leadName}.`, 'success');
@@ -765,7 +766,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
     if (st === 'ON_HOLD') {
       wasConnectedRef.current = true;
-      if (changed && Number.isFinite(duration)) setElapsed(duration);
+      if ((changed || duration > 0) && Number.isFinite(duration)) setElapsed(duration);
       setCallState('onhold');
       setIsCallActive(true);
       if (changed) showToast('Phone call is on hold. Talk-time timer paused.', 'info');
@@ -774,9 +775,11 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
     // Final states: COMPLETED, NO_ANSWER, BUSY, REJECTED, FAILED, CANCELLED
     const answered = wasConnectedRef.current || (st === 'COMPLETED' && duration > 0);
+    // final talk time: server value first, then the on-screen timer as a fallback
+    const finalDuration = Math.max(0, Number(duration || elapsed || 0));
     setCallState('idle');
     setIsCallActive(false);
-    setLastCallDuration(duration || elapsed);
+    setLastCallDuration(finalDuration);
     setElapsed(0);
     setCurrentCallId(null);
     wasConnectedRef.current = false;
@@ -787,7 +790,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
       dp.finished = true;
       const finalData = {
         callStatus: answered ? 'ended' : st.toLowerCase(),
-        duration: answered ? duration : 0,
+        duration: answered ? finalDuration : 0,
         endedAt: new Date().toISOString(),
       };
       dp.finalData = finalData;
@@ -806,7 +809,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
       total: prev.total + (st === 'FAILED' || st === 'CANCELLED' ? 0 : 1),
       answered: prev.answered + (answered ? 1 : 0),
       notAnswered: prev.notAnswered + (!answered && st !== 'FAILED' && st !== 'CANCELLED' ? 1 : 0),
-      talkSecs: prev.talkSecs + (answered ? duration : 0),
+      talkSecs: prev.talkSecs + (answered ? finalDuration : 0),
     }));
 
     if (st === 'COMPLETED') showToast('Call ended.', 'info');
@@ -1170,6 +1173,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
           status: call.outcome || call.callStatus || 'Completed',
           time: call.startedAt ? new Date(call.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
           duration: call.duration ? fmtTime(call.duration) : '00:00',
+          durationSeconds: Number(call.duration) || 0,
           notes: call.notes || '',
           outcome: call.outcome || call.callStatus || 'Completed',
           endTime: call.endedAt ? new Date(call.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
@@ -1361,6 +1365,7 @@ const makeCall = async (number, { manual = false, lead: forcedLead = null } = {}
         callMethod: 'local_sim',
         agentName: user?.fullName || user?.name || user?.username || '',
         startedAt: new Date().toISOString(),
+        requestId: result.requestId,          // lets the server store the final duration even after refresh / logout
       };
       const saved = callService.create({ ...base, callStatus: 'initiated', duration: 0 })
         .then(record => {
