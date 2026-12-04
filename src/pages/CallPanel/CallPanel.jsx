@@ -115,7 +115,9 @@ const hasValidFollowupDate = (value) => {
 const computeIsFollowUp = (lead) => {
   const status = (lead.status || '').trim();
   if (status === 'Call Back' || status === 'Follow-up') return true;
-  if (!hasValidFollowupDate(lead.tcNextRefollowupDate)) return false;
+  // Follow-up date is optional now: a lead already marked "Interested" (without a date) stays in the
+  // Follow-ups tab instead of looking like an untouched New lead.
+  if (!hasValidFollowupDate(lead.tcNextRefollowupDate)) return status === 'Interested';
   const record = parseLeadUpdateRecord(lead);
   if (record.TC_NEXT_FOLLOWUP_NOTE && String(record.TC_NEXT_FOLLOWUP_NOTE).trim()) return true;
   return !NEW_STAGE_STATUSES.includes(status);
@@ -170,6 +172,14 @@ const formatFollowupDate = (value) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+// "24 Nov, 05:30 PM"
+const fmtCallStamp = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
 };
 
 const fmtTime = s => {
@@ -268,21 +278,78 @@ const AgentStatusSelector = ({ status, onChange, isCallActive }) => {
   );
 };
 
+// ─── All phone numbers of a lead ─────────────────────────────────────────────
+// A lead can carry 2-3 numbers: the primary one plus Excel columns such as
+// "Phone Number (Primary)", "Phone Number (Secondary)", "Mobile 2" ... (kept in excelData).
+const PHONE_KEY_RE = /(phone|mobile|\bmob\b|cell|\btel\b|whatsapp|contact|alt|number|\bnum\b|\bph\b|\bno\b)/i;
+const NOT_A_PHONE_KEY_RE = /(no\s*number|not\s*exist|not\s*answer|total\s*number|number\s*of|followup|follow-up|date|status|note|address|person|name|sl\.?\s*no|pin|id)/i;
+const last10 = v => String(v || '').replace(/\D/g, '').slice(-10);
+
+const extractLeadNumbers = (lead) => {
+  if (!lead) return [];
+  const out = [];
+  const seen = new Set();
+  const add = (raw, label, person = '') => {
+    // one cell may hold several numbers: "98765 43210 / 90000 11111"
+    String(raw ?? '').split(/[\/,;|\n]+/).forEach(part => {
+      const digits = part.replace(/\D/g, '');
+      if (digits.length < 10 || digits.length > 13) return;
+      if (/[A-Za-z]/.test(part.replace(/ext\.?\s*\d+/i, ''))) return;   // text cell, not a number
+      const key = last10(digits);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ number: part.trim(), label, person });
+    });
+  };
+  add(lead.mobile, 'Primary', lead.contactPerson);
+  add(lead.phoneNumber, 'Phone');
+  add(lead.mobile2, 'Secondary', lead.contactPerson2);
+  add(lead.mobile3, 'Tertiary', lead.contactPerson3);
+  (lead.additionalMobiles || []).forEach((item, i) => {
+    add(typeof item === 'string' ? item : item?.number, typeof item === 'string' ? `Additional ${i + 1}` : (item?.label || `Additional ${i + 1}`), item?.contactPerson || '');
+  });
+  let fromNotes = {};
+  if (typeof lead.notes === 'string' && lead.notes.trim().startsWith('{')) {
+    try { const parsed = JSON.parse(lead.notes); if (parsed && typeof parsed === 'object') fromNotes = parsed; } catch { /* plain-text note */ }
+  }
+  const excel = { ...fromNotes, ...(lead.excelData && typeof lead.excelData === 'object' ? lead.excelData : {}) };
+  Object.entries(excel).forEach(([key, value]) => {
+    if (!PHONE_KEY_RE.test(key) || NOT_A_PHONE_KEY_RE.test(key)) return;
+    add(value, String(key).replace(/_/g, ' ').trim());
+  });
+  return out;
+};
+
 // ─── Call Initiation Modal ────────────────────────────────────────────────────
 const CallInitiationModal = ({ lead, onClose, onCall, canCall }) => {
   const [isLoading, setIsLoading] = useState(false);
+  const [fullLead, setFullLead] = useState(lead);
+  const [leadCalls, setLeadCallsLocal] = useState([]);
   const [selectedNumber, setSelectedNumber] = useState(lead?.mobile || '');
 
-  const availableNumbers = [
-    { number: lead?.mobile, label: 'Primary', person: lead?.contactPerson },
-    { number: lead?.mobile2, label: 'Secondary', person: lead?.contactPerson2 },
-    { number: lead?.mobile3, label: 'Tertiary', person: lead?.contactPerson3 },
-    ...(lead?.additionalMobiles || []).map((item, index) => ({
-      number: typeof item === 'string' ? item : item.number,
-      label: typeof item === 'string' ? `Additional ${index + 1}` : (item.label || `Additional ${index + 1}`),
-      person: typeof item === 'string' ? '' : (item.contactPerson || ''),
-    })),
-  ].filter(c => c.number && c.number.trim() !== '');
+  // The queue list leaves out excelData (speed), so load the full lead + its calls once the popup opens.
+  useEffect(() => {
+    let stopped = false;
+    const id = getBusinessLeadId(lead);
+    if (!id) return undefined;
+    leadService.getLead(id)
+      .then(full => { if (!stopped && full) setFullLead({ ...lead, ...full }); })
+      .catch(() => {});
+    callService.getByLead(id)
+      .then(list => { if (!stopped && Array.isArray(list)) setLeadCallsLocal(list); })
+      .catch(() => {});
+    return () => { stopped = true; };
+  }, [lead]);
+
+  const availableNumbers = extractLeadNumbers(fullLead);
+  const timesCalled = (num) => leadCalls.filter(c => last10(c.calledNumber) === last10(num)).length;
+
+  // keep a valid selection once the numbers are known
+  useEffect(() => {
+    if (availableNumbers.length && !availableNumbers.some(n => last10(n.number) === last10(selectedNumber))) {
+      setSelectedNumber(availableNumbers[0].number);
+    }
+  }, [availableNumbers.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -305,7 +372,7 @@ const CallInitiationModal = ({ lead, onClose, onCall, canCall }) => {
           </div>
 
           <div className="form-group">
-            <label>Select Number to Call</label>
+            <label>Select Number to Call {availableNumbers.length > 1 ? `(${availableNumbers.length} numbers)` : ''}</label>
             <select
               className="number-select"
               value={selectedNumber}
@@ -314,7 +381,7 @@ const CallInitiationModal = ({ lead, onClose, onCall, canCall }) => {
             >
               {availableNumbers.map((contact, idx) => (
                 <option key={idx} value={contact.number}>
-                  {contact.label}: {contact.number} {contact.person ? `(${contact.person})` : ''}
+                  {contact.label}: {contact.number} {contact.person ? `(${contact.person})` : ''} — {timesCalled(contact.number) > 0 ? `called ${timesCalled(contact.number)}×` : 'not called'}
                 </option>
               ))}
             </select>
@@ -425,12 +492,12 @@ const OutcomeModal = ({ lead, onClose, onSave, loading }) => {
             </div>
           )}
           <div className="form-group">
-            <label>Next Follow-up Date & Time *</label>
-            <input type="datetime-local" value={followUpDate} onChange={e => setFollowUpDate(e.target.value)} disabled={loading} required style={{width:'100%',padding:'8px 12px',borderRadius:'8px',border:'1px solid #e5e7eb'}} />
+            <label>Next Follow-up Date & Time (optional)</label>
+            <input type="datetime-local" value={followUpDate} onChange={e => setFollowUpDate(e.target.value)} disabled={loading} style={{width:'100%',padding:'8px 12px',borderRadius:'8px',border:'1px solid #e5e7eb'}} />
           </div>
           <div className="form-group">
-            <label>Follow-up Note *</label>
-            <textarea rows={2} value={followUpNote} onChange={e => setFollowUpNote(e.target.value)} disabled={loading} required placeholder="What should the telecaller follow up about?" /> 
+            <label>Follow-up Note (optional)</label>
+            <textarea rows={2} value={followUpNote} onChange={e => setFollowUpNote(e.target.value)} disabled={loading} placeholder="What should the telecaller follow up about?" /> 
           </div>
           <div className="form-group">
             <label>Remarks</label>
@@ -461,6 +528,96 @@ const OutcomeModal = ({ lead, onClose, onSave, loading }) => {
 };
 
 // ─── Main Component ────────────────────────────────────────────────────────────
+// ─── Dialpad / Keyboard Modal ─────────────────────────────────────────────────
+// Lets the telecaller dial ANY number: tap the keypad, type on the physical
+// keyboard, or paste. Press Enter (or the Call button) to place the call.
+const DialpadModal = ({ onClose, onDial, canCall, busy }) => {
+  const [num, setNum] = useState('');
+  const inputRef = useRef(null);
+  const keys = [
+    ['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],
+    ['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#',''],
+  ];
+
+  useEffect(() => { inputRef.current?.focus(); }, []);
+
+  // keep only characters a phone number can contain
+  const clean = (v) => String(v || '').replace(/[^0-9+*#]/g, '');
+  const digitCount = num.replace(/\D/g, '').length;
+  const valid = digitCount >= 5;
+
+  const submit = () => {
+    if (!canCall || busy || !valid) return;
+    onDial(num);
+  };
+
+  const press = (k) => { setNum(n => n + k); inputRef.current?.focus(); };
+
+  return (
+    <div
+      onClick={onClose}
+      style={{position:'fixed',inset:0,background:'rgba(0,0,0,.45)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:9999}}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{background:'#fff',borderRadius:16,width:320,maxWidth:'92vw',padding:20,boxShadow:'0 20px 50px rgba(0,0,0,.25)'}}
+      >
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}>
+          <strong style={{fontSize:16}}>⌨ Dial a Number</strong>
+          <button onClick={onClose} style={{border:'none',background:'transparent',fontSize:18,cursor:'pointer'}}>✕</button>
+        </div>
+
+        <input
+          ref={inputRef}
+          type="tel"
+          inputMode="tel"
+          autoComplete="off"
+          value={num}
+          placeholder="Type or paste number"
+          onChange={e => setNum(clean(e.target.value))}
+          onKeyDown={e => {
+            if (e.key === 'Enter') { e.preventDefault(); submit(); }
+            if (e.key === 'Escape') onClose();
+          }}
+          style={{width:'100%',boxSizing:'border-box',padding:'12px 14px',fontSize:22,letterSpacing:1,textAlign:'center',border:'1px solid #e5e7eb',borderRadius:10,marginBottom:12}}
+        />
+
+        <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}}>
+          {keys.map(([k, sub]) => (
+            <button
+              key={k}
+              onClick={() => press(k)}
+              style={{padding:'10px 0',border:'1px solid #e5e7eb',borderRadius:10,background:'#f9fafb',cursor:'pointer',fontSize:20,fontWeight:600,lineHeight:1.1}}
+            >
+              {k}
+              <div style={{fontSize:9,color:'#9ca3af',fontWeight:500,minHeight:11}}>{sub}</div>
+            </button>
+          ))}
+        </div>
+
+        <div style={{display:'flex',gap:8,marginTop:12}}>
+          <button
+            onClick={() => setNum(n => n.slice(0, -1))}
+            onDoubleClick={() => setNum('')}
+            title="Backspace (double-click to clear)"
+            style={{flex:'0 0 64px',padding:'12px 0',border:'1px solid #e5e7eb',borderRadius:10,background:'#fff',cursor:'pointer',fontSize:18}}
+          >⌫</button>
+          <button
+            onClick={submit}
+            disabled={!canCall || busy || !valid}
+            style={{flex:1,padding:'12px 0',border:'none',borderRadius:10,fontWeight:700,fontSize:15,color:'#fff',
+              background: (!canCall || busy || !valid) ? '#cbd5e1' : '#7b1113',
+              cursor: (!canCall || busy || !valid) ? 'not-allowed' : 'pointer'}}
+          >📞 Call</button>
+        </div>
+
+        {!canCall && <p style={{color:'#b91c1c',fontSize:12,margin:'10px 0 0'}}>Status must be Available to make calls.</p>}
+        {busy && <p style={{color:'#b45309',fontSize:12,margin:'10px 0 0'}}>A call is already in progress. End it first.</p>}
+      </div>
+    </div>
+  );
+};
+
 const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => {
   const { user } = useAuth();
   const [queue, setQueue] = useState([]);
@@ -480,13 +637,31 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const recognitionRef = useRef(null);
-  const [autoNext, setAutoNext] = useState(true);
+  const [autoNext, setAutoNext] = useState(() => {
+    try { return localStorage.getItem('callpanel-auto-next') !== 'off'; } catch { return true; }
+  });
+  const toggleAutoNext = (on) => {
+    setAutoNext(on);
+    try { localStorage.setItem('callpanel-auto-next', on ? 'on' : 'off'); } catch { /* ignore */ }
+  };
   const [agentStatus, setAgentStatus] = useState('Available');
   const [queueSearch, setQueueSearch] = useState('');
   const [queueSegment, setQueueSegment] = useState('New Leads');
+  // District filter: telecaller picks which of their assigned districts to work on.
+  const [myDistricts, setMyDistricts] = useState([]);              // [{ name, leadCount }]
+  const [selectedDistricts, setSelectedDistricts] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('callpanel-districts') || '[]'); } catch { return []; }
+  });                                                              // [] = all assigned districts
+  const [leadCalls, setLeadCalls] = useState([]);                  // every call made to the active lead
+  const [activeNumbers, setActiveNumbers] = useState([]);          // every phone number of the active lead
   const [callStats, setCallStats] = useState({ totalCalls: 0, answered: 0, notAnswered: 0, interested: 0, notInterested: 0, talkSecs: 0 });
   const [toast, setToast] = useState(null);
   const [showCallInit, setShowCallInit] = useState(false);
+  const [showDialpad, setShowDialpad] = useState(false);
+  const [dialedNumber, setDialedNumber] = useState('');   // number typed on the dialpad (manual call)
+  const manualCallRef = useRef('');                      // non-empty while a manual dialpad call is in flight
+  const dialpadCallRef = useRef(null);                   // the saved DB record of the last call
+  const [dialpadCall, setDialpadCall] = useState(null);  // same, for the UI
   const [showOutcome, setShowOutcome] = useState(false);
   const [callHistory, setCallHistory] = useState([]);
   const [followUps, setFollowUps] = useState([]);
@@ -525,7 +700,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
   applyStatusRef.current = (cmd) => {
     if (!cmd || !cmd.status) return;
     const st = String(cmd.status).toUpperCase();
-    const leadName = activeLead?.name || 'Lead';
+    const leadName = manualCallRef.current || activeLead?.name || 'Lead';
     const duration = Number(cmd.duration) || 0;
     const changed = lastSeenStatusRef.current !== st;
     lastSeenStatusRef.current = st;
@@ -571,7 +746,25 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
     setCurrentCallId(null);
     wasConnectedRef.current = false;
 
-    if (activeLead) setEndedLeadId(activeLead.id || activeLead._id);
+    // Call finished: write its final status and duration to MongoDB.
+    const dp = dialpadCallRef.current;
+    if (dp && !dp.finished) {
+      dp.finished = true;
+      const finalData = {
+        callStatus: answered ? 'ended' : st.toLowerCase(),
+        duration: answered ? duration : 0,
+        endedAt: new Date().toISOString(),
+      };
+      dp.finalData = finalData;
+      dp.saved
+        .then(id => (id ? callService.update(id, finalData) : null))
+        .then(() => Promise.all([loadCallHistory(), loadCallStats()]))
+        .catch(error => showToast(`Call history could not be updated: ${error.message}`, 'error'));
+    }
+
+    // A manual dialpad call is not tied to the selected lead.
+    if (activeLead && !manualCallRef.current) setEndedLeadId(activeLead.id || activeLead._id);
+    manualCallRef.current = '';
 
     setTodaySummary(prev => ({
       ...prev,
@@ -642,6 +835,48 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
     };
   }, []);
 
+  const clearDialpadCall = () => {
+    // keep it while the call is still running, so the final status can be saved
+    if (dialpadCallRef.current && !dialpadCallRef.current.finished) return;
+    dialpadCallRef.current = null;
+    setDialpadCall(null);
+  };
+
+  // The call already has a DB record: add the outcome to it instead of creating a second one.
+  const saveCallRecord = async (leadId, callData) => {
+    const dp = dialpadCallRef.current;
+    const id = dp && dp.leadId === leadId ? await dp.saved : null;
+    if (!id) return callService.create(callData);
+    const { duration, startedAt, endedAt, callStatus, calledNumber, ...outcomeData } = callData;
+    const saved = await callService.update(id, outcomeData);
+    clearDialpadCall();
+    return saved;
+  };
+
+  // Disposition of a dialpad call whose number does not belong to any lead.
+  const saveDialpadOutcome = async (dp) => {
+    if (followUpDate || followUpNote.trim()) {
+      showToast('This number is not a lead, so a follow-up cannot be saved. Clear the follow-up fields and save again.', 'error');
+      return;
+    }
+    setSavingOutcome(true);
+    try {
+      const outcomeData = { outcome, notes: remarks.trim(), remarks: remarks.trim(), sentiment, interestedIn };
+      const id = await dp.saved;
+      if (id) await callService.update(id, outcomeData);
+      else await callService.create({ ...dp.base, ...(dp.finalData || { callStatus: 'ended' }), ...outcomeData });
+      await Promise.all([loadCallHistory(), loadCallStats()]);
+      setRemarks('');
+      clearDialpadCall();
+      showToast(`Outcome saved for ${dp.number}.`, 'success');
+    } catch (error) {
+      console.error('Failed to save dialpad outcome:', error);
+      showToast(`Save failed: ${error?.message || 'Please try again.'}`, 'error');
+    } finally {
+      setSavingOutcome(false);
+    }
+  };
+
   const handleSaveOutcome = async (data) => {
     if (!activeLead) { showToast('Select a lead first.', 'error'); return; }
     const {
@@ -652,14 +887,13 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
       selectedCategories
     } = data;
 
-    if (!selectedFollowUpDate || !selectedFollowUpNote?.trim()) {
-      showToast('Please enter the next follow-up date, time and note for this status.', 'error');
-      return;
-    }
-    const followupAt = new Date(selectedFollowUpDate);
-    if (Number.isNaN(followupAt.getTime()) || followupAt.getTime() <= Date.now()) {
-      showToast('Please select a valid future follow-up date and time.', 'error');
-      return;
+    // Follow-up is optional; if a date is given it must be valid and in the future.
+    if (selectedFollowUpDate) {
+      const followupAt = new Date(selectedFollowUpDate);
+      if (Number.isNaN(followupAt.getTime()) || followupAt.getTime() <= Date.now()) {
+        showToast('Please select a valid future follow-up date and time.', 'error');
+        return;
+      }
     }
 
     const businessLeadId = getBusinessLeadId(activeLead);
@@ -671,12 +905,13 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
     setSavingOutcome(true);
     try {
       const existingRecord = parseLeadUpdateRecord(activeLead);
-      const nextRecord = { ...existingRecord, TC_NEXT_FOLLOWUP_NOTE: selectedFollowUpNote.trim() };
+      const nextRecord = { ...existingRecord };
+      if (selectedFollowUpNote?.trim()) nextRecord.TC_NEXT_FOLLOWUP_NOTE = selectedFollowUpNote.trim();
       const leadPayload = {
         status: selectedOutcome,
-        tcNextRefollowupDate: selectedFollowUpDate,
         notes: JSON.stringify(nextRecord),
       };
+      if (selectedFollowUpDate) leadPayload.tcNextRefollowupDate = selectedFollowUpDate;
 
       const durationSeconds = Math.max(0, Number(lastCallDuration || elapsed || 0));
       const endedAt = new Date();
@@ -686,7 +921,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
         leadMobile: activeLead.mobile || activeLead.phoneNumber || '',
         contactPerson: activeLead.contactPerson || '',
         category: activeLead.category || 'School',
-        calledNumber: activeLead.mobile || activeLead.phoneNumber || '',
+        calledNumber: lastDialedRef.current || activeLead.mobile || activeLead.phoneNumber || '',
         callMethod: 'local_sim',
         callStatus: 'ended',
         outcome: selectedOutcome,
@@ -701,12 +936,12 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
       };
 
       await leadService.updateLead(businessLeadId, leadPayload);
-      await callService.create(callData);
+      await saveCallRecord(businessLeadId, callData);
 
       const updatedLead = {
         ...activeLead,
         status: selectedOutcome,
-        tcNextRefollowupDate: selectedFollowUpDate,
+        ...(selectedFollowUpDate ? { tcNextRefollowupDate: selectedFollowUpDate } : {}),
         notes: leadPayload.notes,
       };
       setActiveLead(updatedLead);
@@ -730,12 +965,32 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
   // so every lead click / first load re-created it and re-fired the 500-lead download).
   const activeLeadRef = useRef(null);
   const queueLenRef = useRef(0);
+  const districtKeyRef = useRef('ALL');
+  const lastDialedRef = useRef('');   // the exact number the telecaller dialled for the current lead
+  const selectedDistrictsRef = useRef([]);
   const segmentPickedRef = useRef(false);
   useEffect(() => { activeLeadRef.current = activeLead; }, [activeLead]);
 
+  // keep the selected lead visible in the queue (e.g. after auto-advancing to the next lead)
+  useEffect(() => {
+    document.querySelector('.ref-lead-row.selected')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [activeLead?.id]);
+
+  // remember the lead being worked on, so the panel can reopen it after the telecaller visits another page
+  useEffect(() => {
+    if (!activeLead) return;
+    const id = getBusinessLeadId(activeLead) || activeLead.id;
+    if (!id) return;
+    try { sessionStorage.setItem('callpanel-last-lead', String(id)); } catch { /* ignore */ }
+  }, [activeLead]);
+
   const applyLeadsResponse = useCallback((response) => {
     if (!response || !Array.isArray(response.content)) return;
-    const leads = response.content.map(normalizeLead);
+    // Safety net: even if the server returns more, show ONLY the chosen district(s).
+    const chosen = selectedDistrictsRef.current.map(d => d.trim().toLowerCase());
+    const leads = response.content
+      .map(normalizeLead)
+      .filter(l => chosen.length === 0 || chosen.includes(String(l.district || '').trim().toLowerCase()));
     queueLenRef.current = leads.length;
     setQueue(leads);
     setFollowUps(leads.filter(l => l.isFollowUp).map(l => ({
@@ -748,36 +1003,55 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
       status: l.status || 'Pending',
     })));
 
+    // Coming back to the Call Panel (e.g. after creating / sending a quotation or agreement):
+    // reopen the lead the telecaller was working on instead of jumping to the first lead.
+    let restored = null;
     if (leads.length > 0 && !activeLeadRef.current) {
-      activeLeadRef.current = leads[0];
-      setActiveLead(leads[0]);
-      setLeadStatus(leads[0].status || 'New');
+      let savedId = '';
+      try { savedId = sessionStorage.getItem('callpanel-last-lead') || ''; } catch { /* ignore */ }
+      if (savedId) restored = leads.find(l => String(getBusinessLeadId(l) || l.id) === savedId) || null;
+      const first = restored || leads[0];
+      activeLeadRef.current = first;
+      setActiveLead(first);
+      setLeadStatus(first.status || 'New');
     }
 
     // First load only: open the tab that really contains leads (New Leads preferred).
     if (!segmentPickedRef.current && leads.length > 0) {
       segmentPickedRef.current = true;
       const has = (g) => leads.some(l => getQueueGroup(l) === g);
-      const firstWithLeads = ['New Leads', 'Follow-ups', 'No Response'].find(has);
+      const restoredGroup = restored ? getQueueGroup(restored) : null;
+      const firstWithLeads = (restoredGroup && restoredGroup !== 'Done' && has(restoredGroup))
+        ? restoredGroup
+        : ['New Leads', 'Follow-ups', 'No Response'].find(has);
       if (firstWithLeads) setQueueSegment(firstWithLeads);
     }
   }, []);
 
   // force=true -> skip the 15s cache (used after saving an outcome / pressing refresh).
   // Cached leads are painted instantly; fresh leads replace them when they arrive.
+  selectedDistrictsRef.current = selectedDistricts;
+
   const loadLeads = useCallback(async (force = false) => {
     try {
       if (queueLenRef.current === 0) setLoading(true);
-      await swr('callpanel-leads', () => leadService.getLeads(0, 500, '', '', '', ''), {
+      const districtKey = [...selectedDistricts].sort().join('|') || 'ALL';
+      districtKeyRef.current = districtKey;
+      await swr('callpanel-leads:' + districtKey, () => leadService.getLeads(0, 500, '', '', '', '', selectedDistricts), {
         ttl: 15000,
         force,
-        onData: (response) => { applyLeadsResponse(response); setLoading(false); },
+        onData: (response) => {
+          // ignore a slow response that belongs to a district the telecaller already switched away from
+          if (districtKeyRef.current !== districtKey) return;
+          applyLeadsResponse(response);
+          setLoading(false);
+        },
       });
     } catch (error) {
       console.error('Failed to load leads:', error);
       showToast('Failed to load leads: ' + error.message, 'error');
     } finally { setLoading(false); }
-  }, [applyLeadsResponse]);
+  }, [applyLeadsResponse, selectedDistricts]);
 
   const loadCallHistory = useCallback(async () => {
     try {
@@ -788,6 +1062,8 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
           leadId: call.leadId || '',
           name: call.leadName || 'Unknown',
           mobile: call.leadMobile || '',
+          number: call.calledNumber || call.leadMobile || '',
+          startedAt: call.startedAt || call.createdAt || '',
           contactPerson: call.contactPerson || '',
           category: call.category || '',
           status: call.outcome || call.callStatus || 'Completed',
@@ -838,9 +1114,66 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
   useEffect(() => {
     loadLeads();
+  }, [loadLeads]);
+
+  useEffect(() => {
     loadCallHistory();
     loadCallStats();
-  }, [loadLeads, loadCallHistory, loadCallStats]);
+  }, [loadCallHistory, loadCallStats]);
+
+  // Districts assigned to this telecaller (set by Super Admin -> District Assignment)
+  useEffect(() => {
+    let stopped = false;
+    leadService.getAssignedDistricts()
+      .then(list => {
+        if (stopped || !Array.isArray(list)) return;
+        const names = list.map(d => d.name || d.district).filter(Boolean);
+        setMyDistricts(list.map(d => ({ name: d.name || d.district, leadCount: d.leadCount ?? 0 })));
+        // drop a saved selection that is no longer assigned
+        setSelectedDistricts(cur => cur.filter(n => names.some(x => x.toLowerCase() === n.toLowerCase())));
+      })
+      .catch(err => console.warn('Could not load assigned districts:', err));
+    return () => { stopped = true; };
+  }, []);
+
+  // Single-select: click a district -> ONLY that district's leads. Click "All" -> every assigned district.
+  const selectDistrict = (name) => {
+    const next = name ? [name] : [];
+    setSelectedDistricts(next);
+    try { localStorage.setItem('callpanel-districts', JSON.stringify(next)); } catch { /* ignore */ }
+    setQueue([]);                      // clear the old district's leads immediately
+    queueLenRef.current = 0;
+    activeLeadRef.current = null;      // pick the first lead of the new selection
+    segmentPickedRef.current = false;
+    setActiveLead(null);
+  };
+
+  // All phone numbers of the active lead (primary + Excel secondary/tertiary columns)
+  useEffect(() => {
+    if (!activeLead) { setActiveNumbers([]); return undefined; }
+    setActiveNumbers(extractLeadNumbers(activeLead));
+    const id = getBusinessLeadId(activeLead);
+    if (!id) return undefined;
+    let stopped = false;
+    leadService.getLead(id)
+      .then(full => { if (!stopped && full) setActiveNumbers(extractLeadNumbers({ ...activeLead, ...full })); })
+      .catch(() => {});
+    return () => { stopped = true; };
+  }, [activeLead && getBusinessLeadId(activeLead)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Every call made to the active lead (date + time, status, duration, who called)
+  useEffect(() => {
+    const id = activeLead ? getBusinessLeadId(activeLead) : '';
+    if (!id) { setLeadCalls([]); return; }
+    let stopped = false;
+    callService.getByLead(id)
+      .then(list => {
+        if (stopped || !Array.isArray(list)) return;
+        setLeadCalls([...list].sort((a, b) => new Date(b.startedAt || b.createdAt || 0) - new Date(a.startedAt || a.createdAt || 0)));
+      })
+      .catch(() => { if (!stopped) setLeadCalls([]); });
+    return () => { stopped = true; };
+  }, [activeLead, callHistory]);
 
   useEffect(() => {
     loadActivityHistory(activeLead);
@@ -868,7 +1201,10 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
   }, [idleCountdown]);
 
   
-const makeCall = async (number) => {
+const makeCall = async (number, { manual = false, lead: forcedLead = null } = {}) => {
+  // forcedLead: used when the call is started from another page (e.g. Demo) before React has
+  // finished selecting the lead.
+  const leadForCall = forcedLead || activeLead;
   if (!canAgentCall()) {
     showToast(
       'You are not available to make calls. Please change status to Available.',
@@ -889,12 +1225,17 @@ const makeCall = async (number) => {
     setElapsed(0);
     wasConnectedRef.current = false;
     lastSeenStatusRef.current = '';
+    manualCallRef.current = manual ? number : '';
+    // show the dialled number when it is not the lead's own primary number (manual dial / Demo contact)
+    const sameAsLead = String(number).replace(/\D/g, '').slice(-10) === String(leadForCall?.mobile || '').replace(/\D/g, '').slice(-10);
+    lastDialedRef.current = manual ? '' : number;
+    setDialedNumber(manual || !sameAsLead ? number : '');
 
     // The backend takes the telecaller from the login token, so the call always goes to
     // THIS telecaller's own Windows companion.
     const result = await localSimCallService.call({
-      leadId: getBusinessLeadId(activeLead),
-      leadName: activeLead?.name || 'Unknown',
+      leadId: manual ? '' : getBusinessLeadId(leadForCall),
+      leadName: manual ? 'Manual dial' : (leadForCall?.name || 'Unknown'),
       leadMobile: number,
     });
 
@@ -903,7 +1244,38 @@ const makeCall = async (number) => {
     }
     setCurrentCallId(result.requestId);
 
-    showToast(`Calling ${activeLead?.name || number} from your phone...`, 'info');
+    // Every call (lead list, Leads page, follow-ups, dialpad) is saved to MongoDB as soon as it
+    // starts, so it is never lost even if no outcome is saved (page change / logout).
+    dialpadCallRef.current = null;
+    setDialpadCall(null);
+    {
+      const leadId = manual ? '' : getBusinessLeadId(leadForCall);
+      const base = {
+        leadId: leadId || null,
+        leadName: leadId ? (leadForCall.name || leadForCall.school || '') : 'Manual dial',
+        leadMobile: number,
+        contactPerson: leadId ? (leadForCall.contactPerson || '') : '',
+        category: leadId ? (leadForCall.category || 'School') : '',
+        calledNumber: number,
+        callMethod: 'local_sim',
+        agentName: user?.fullName || user?.name || user?.username || '',
+        startedAt: new Date().toISOString(),
+      };
+      const saved = callService.create({ ...base, callStatus: 'initiated', duration: 0 })
+        .then(record => {
+          loadCallHistory();
+          return record?.id || null;
+        })
+        .catch(error => {
+          console.error('Failed to save call record:', error);
+          showToast(`Call history not saved: ${error.message}`, 'error');
+          return null;
+        });
+      dialpadCallRef.current = { number, leadId, base, saved, finished: false };
+      setDialpadCall({ number, leadId });
+    }
+
+    showToast(`Calling ${manual ? number : (leadForCall?.name || number)} from your phone...`, 'info');
   } catch (error) {
     console.error('Local SIM call request failed:', error);
 
@@ -915,7 +1287,44 @@ const makeCall = async (number) => {
     setCallState('idle');
     setIsCallActive(false);
     setCurrentCallId(null);
+    manualCallRef.current = '';
   }
+};
+
+// Dial any number typed/pasted on the dialpad (works with or without a selected lead)
+const handleDialpadCall = async (rawNumber) => {
+  if (!canAgentCall()) {
+    showToast('You are not available to make calls. Please change status to Available.', 'error');
+    return;
+  }
+  if (callState !== 'idle') {
+    showToast('A call is already in progress. End it before dialing a new number.', 'error');
+    return;
+  }
+  const number = String(rawNumber || '').replace(/[^0-9+*#]/g, '');
+  if (number.replace(/\D/g, '').length < 5) {
+    showToast('Enter a valid phone number.', 'error');
+    return;
+  }
+  setShowDialpad(false);
+
+  // If the number belongs to a lead, treat it as a call to that lead.
+  const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+  const wanted = last10(number);
+  const isOf = (l) => !!l && [l.mobile, l.phoneNumber].some(v => last10(v) === wanted);
+  const matched =
+    (activeLead && (isOf(activeLead) || activeNumbers.some(n => last10(n.number) === wanted)))
+      ? activeLead
+      : queue.find(isOf) || null;
+  const lead = matched && getBusinessLeadId(matched) ? matched : null;
+
+  if (lead && lead !== activeLead) selectLeadForPanel(lead);
+  if (!lead) {
+    setRemarks('');
+    setFollowUpDate('');
+    setFollowUpNote('');
+  }
+  await makeCall(number, { manual: !lead, lead });
 };
 
 
@@ -940,6 +1349,8 @@ const makeCall = async (number) => {
       showToast('Cannot start call. Agent status is not Available.', 'error');
       return;
     }
+    setDialedNumber('');
+    clearDialpadCall();
     clearInterval(idleRef.current);
     setIdleCountdown(null);
     setActiveLead(lead);
@@ -955,6 +1366,10 @@ const makeCall = async (number) => {
   };
 
   const selectLeadForPanel = (lead) => {
+    if (callState === 'idle') {
+      setDialedNumber('');
+      clearDialpadCall();
+    }
     setActiveLead(lead);
     setLeadStatus(lead.status || 'New');
     setDetailTab('Customer Details');
@@ -983,6 +1398,11 @@ const makeCall = async (number) => {
       setQueueSegment(getQueueGroup(lead));
       selectLeadForPanel(lead);
       if (navigationState.action === 'startCall') startCall(lead);
+      // From the Demo page: open this lead and dial THAT number straight away.
+      if (navigationState.action === 'callNumber' && navigationState.phone) {
+        if (callState !== 'idle') showToast('A call is already in progress. End it before starting a new call.', 'error');
+        else makeCall(navigationState.phone, { lead });
+      }
     };
 
     const found = queue.find(sameLead);
@@ -997,6 +1417,8 @@ const makeCall = async (number) => {
         setQueue(current => current.some(sameLead) ? current : [lead, ...current]);
         openLead(lead);
       } catch (error) {
+        // Demo call: the lead could not be fetched -> still dial the demo's number
+        if (navigationState.action === 'callNumber' && navigationState.phone) { openLead(normalizeLead(target)); return; }
         showToast(`Could not open that lead: ${error?.message || 'Please try again.'}`, 'error');
       }
     })();
@@ -1073,12 +1495,16 @@ const makeCall = async (number) => {
   };
 
   const handleSaveDisposition = async () => {
+    const dp = dialpadCallRef.current;
+    if (dp && !dp.leadId) { await saveDialpadOutcome(dp); return; }
     if (!activeLead) { showToast('Select a lead first.', 'error'); return; }
-    if (!followUpDate) { showToast('Please select the next follow-up date and time.', 'error'); return; }
-    if (!followUpNote.trim()) { showToast('Please enter the follow-up note.', 'error'); return; }
-    const selectedDate = new Date(followUpDate);
-    if (Number.isNaN(selectedDate.getTime())) { showToast('Please enter a valid follow-up date and time.', 'error'); return; }
-    if (selectedDate.getTime() <= Date.now()) { showToast('Follow-up date and time must be in the future.', 'error'); return; }
+    // Follow-up date / note are OPTIONAL. Only a NEW date the telecaller picked must be valid and in the future.
+    const followUpChanged = !!followUpDate && followUpDate !== (activeLead.tcNextRefollowupDate || '');
+    if (followUpChanged) {
+      const selectedDate = new Date(followUpDate);
+      if (Number.isNaN(selectedDate.getTime())) { showToast('Please enter a valid follow-up date and time.', 'error'); return; }
+      if (selectedDate.getTime() <= Date.now()) { showToast('Follow-up date and time must be in the future.', 'error'); return; }
+    }
 
     const businessLeadId = getBusinessLeadId(activeLead);
     if (!businessLeadId) {
@@ -1091,14 +1517,14 @@ const makeCall = async (number) => {
       // Preserve all imported Excel columns and the existing UP1...UPn history.
       const existingRecord = parseLeadUpdateRecord(activeLead);
       const nextRecord = { ...existingRecord };
-      nextRecord.TC_NEXT_FOLLOWUP_NOTE = followUpNote.trim();
+      if (followUpNote.trim()) nextRecord.TC_NEXT_FOLLOWUP_NOTE = followUpNote.trim();
 
       const leadPayload = {
         status: outcome,
-        // Existing Spring LeadRequest accepts this String field and persists it to MongoDB.
-        tcNextRefollowupDate: followUpDate,
         notes: JSON.stringify(nextRecord),
       };
+      // Existing Spring LeadRequest accepts this String field and persists it to MongoDB.
+      if (followUpDate) leadPayload.tcNextRefollowupDate = followUpDate;
 
       const durationSeconds = Math.max(0, Number(lastCallDuration || elapsed || 0));
       const endedAt = new Date();
@@ -1108,7 +1534,7 @@ const makeCall = async (number) => {
         leadMobile: activeLead.mobile || activeLead.phoneNumber || '',
         contactPerson: activeLead.contactPerson || '',
         category: activeLead.category || 'School',
-        calledNumber: activeLead.mobile || activeLead.phoneNumber || '',
+        calledNumber: lastDialedRef.current || activeLead.mobile || activeLead.phoneNumber || '',
         callMethod: 'local_sim',
         callStatus: 'ended',
         outcome,
@@ -1127,7 +1553,7 @@ const makeCall = async (number) => {
       // Existing backend has separate Lead and Call endpoints (not one transaction).
       const [leadResponse, callResponse] = await Promise.all([
         leadService.updateLead(businessLeadId, leadPayload),
-        callService.create(callData),
+        saveCallRecord(businessLeadId, callData),
       ]);
 
       const savedLead = leadResponse?.data || leadResponse || {};
@@ -1135,7 +1561,7 @@ const makeCall = async (number) => {
         ...activeLead,
         ...savedLead,
         status: outcome,
-        tcNextRefollowupDate: followUpDate,
+        ...(followUpDate ? { tcNextRefollowupDate: followUpDate } : {}),
         notes: leadPayload.notes,
       };
 
@@ -1144,7 +1570,7 @@ const makeCall = async (number) => {
         getBusinessLeadId(lead) === businessLeadId ? { ...lead, ...updatedLead } : lead
       ));
       setLeadStatus(outcome);
-      setFollowUps(current => {
+      if (followUpDate) setFollowUps(current => {
         const withoutCurrent = current.filter(item => String(item.id) !== String(businessLeadId));
         return [{
           id: businessLeadId,
@@ -1162,7 +1588,24 @@ const makeCall = async (number) => {
       setFollowUpDate('');
       setFollowUpNote('');
       setRemarks('');
-      showToast('Call outcome, remarks and next follow-up saved successfully.', 'success');
+      showToast('Call outcome saved successfully.', 'success');
+
+      // ---- move to the next lead automatically ----
+      // segmentLeads = the leads of the tab / district / search the telecaller is working in,
+      // exactly as it was when they clicked Save (so the saved lead is still in it).
+      const list = segmentLeads;
+      const at = list.findIndex(l => getBusinessLeadId(l) === businessLeadId);
+      const next =
+        list.slice(at + 1).find(l => getBusinessLeadId(l) !== businessLeadId) ||
+        list.find(l => getBusinessLeadId(l) !== businessLeadId);
+
+      if (!next) {
+        showToast('Queue completed. No more leads in this list.', 'info');
+      } else if (autoNext && canAgentCall()) {
+        startCall(next);            // shows the next lead and opens its call window
+      } else {
+        selectLeadForPanel(next);   // only shows the next lead
+      }
     } catch (error) {
       console.error('Failed to save call disposition:', error);
       showToast(`Save failed: ${error?.message || 'Please try again.'}`, 'error');
@@ -1288,7 +1731,7 @@ const makeCall = async (number) => {
   }, []);
 
   const handleCopyMobile = () => {
-    navigator.clipboard?.writeText(activeLead?.mobile || '').catch(()=>{});
+    navigator.clipboard?.writeText(dialedNumber || activeLead?.mobile || '').catch(()=>{});
     showToast('📋 Mobile number copied!');
   };
 
@@ -1363,6 +1806,26 @@ const makeCall = async (number) => {
       <div className="ref-main-grid">
         <section className="ref-card ref-queue-card">
           <div className="ref-card-title-row"><h2>CALL QUEUE <span>({queue.length})</span></h2><button className="ref-filter-btn" onClick={refreshQueue}><RefreshCw size={16} /></button></div>
+          {myDistricts.length > 0 && (
+            <div className="cp-district-bar" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0' }}>
+              <button
+                onClick={() => selectDistrict(null)}
+                style={{ padding: '4px 10px', borderRadius: 999, border: '1px solid #7b1113', cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                  background: selectedDistricts.length === 0 ? '#7b1113' : '#fff', color: selectedDistricts.length === 0 ? '#fff' : '#7b1113' }}
+              >All ({myDistricts.reduce((n, d) => n + (d.leadCount || 0), 0)})</button>
+              {myDistricts.map(d => {
+                const on = selectedDistricts.length === 1 && selectedDistricts[0].toLowerCase() === d.name.toLowerCase();
+                return (
+                  <button
+                    key={d.name}
+                    onClick={() => selectDistrict(d.name)}
+                    style={{ padding: '4px 10px', borderRadius: 999, border: '1px solid #7b1113', cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                      background: on ? '#7b1113' : '#fff', color: on ? '#fff' : '#7b1113' }}
+                  >{d.name} ({d.leadCount})</button>
+                );
+              })}
+            </div>
+          )}
           <div className="ref-search"><span>⌕</span><input placeholder="Search leads..." value={queueSearch} onChange={e => setQueueSearch(e.target.value)} /></div>
           <div className="ref-queue-tabs">
             {[
@@ -1375,7 +1838,12 @@ const makeCall = async (number) => {
             {loading ? <div className="cp-empty">Loading leads...</div> : segmentLeads.length === 0 ? <div className="cp-empty">No leads found.</div> : segmentLeads.map(lead => (
               <div key={lead.id} className={`ref-lead-row ${activeLead?.id === lead.id ? 'selected' : ''}`} onClick={() => selectLeadForPanel(lead)}>
                 <Avatar initials={lead.initials} name={lead.name} size={40} />
-                <div className="ref-lead-main"><strong>{lead.name}</strong><span>{lead.contactPerson || '--'}</span><small>☎ {lead.mobile || 'N/A'}</small></div>
+                <div className="ref-lead-main"><strong>{lead.name}</strong><span>{lead.contactPerson || '--'}</span><small>☎ {lead.mobile || 'N/A'}{lead.district ? ` · ${lead.district}` : ''}</small>
+                  <small style={{ display: 'block', marginTop: 2, fontWeight: 600, color: lead.callCount > 0 ? '#b45309' : '#6b7280' }}>
+                    {lead.callCount > 0
+                      ? `📞 Called ${lead.callCount} time${lead.callCount > 1 ? 's' : ''} · last ${fmtCallStamp(lead.lastCalledAt)}`
+                      : '📞 Not called yet'}
+                  </small></div>
                 <div className="ref-lead-side"><span className={`ref-queue-state ${getQueueGroup(lead) === 'Follow-ups' ? 'follow' : getQueueGroup(lead) === 'No Response' ? 'no-response' : 'new'}`}>{getQueueGroup(lead) === 'Follow-ups' ? 'Follow-up' : getQueueGroup(lead) === 'No Response' ? 'No Response' : 'New'}</span><button onClick={e => {e.stopPropagation(); startCall(lead)}} disabled={!canAgentCall()}><PhoneCall size={18} /></button></div>
               </div>
             ))}
@@ -1403,29 +1871,53 @@ const makeCall = async (number) => {
               <Avatar initials={activeLead?.initials} name={activeLead?.name || 'Lead'} size={52} />
               <h3>{activeLead?.name || 'No lead selected'}</h3>
               <span>{activeLead?.contactPerson || '--'}</span>
-              <span>☎ {activeLead?.mobile || 'No number'}</span>
+              <span>☎ {dialedNumber ? `${dialedNumber}${manualCallRef.current ? ' (manual dial)' : ' (alternate number)'}` : (activeLead?.mobile || 'No number')}</span>
               <strong className={callState === 'connected' ? 'connected' : ''}><i></i>{callState === 'connected' ? 'CONNECTED' : callState === 'ringing' ? 'RINGING' : callState === 'connecting' ? 'REQUEST PENDING' : 'READY'}</strong>
               <div className="ref-active-timer">{fmtTime(elapsed)}</div>
             </div>
             <div className="ref-call-controls">
               <button onClick={handleMute} disabled={!canControl || controlBusy}>{isMuted ? <MicOff size={18}/> : <Mic size={18}/>}<span>{isMuted ? 'Unmute' : 'Mute'}</span></button>
               <button onClick={handleHold} disabled={!canControl || controlBusy}>{callState === 'onhold' ? <Play size={18}/> : <Pause size={18}/>}<span>{callState === 'onhold' ? 'Resume' : 'Phone Hold'}</span></button>
+              <button onClick={() => setShowDialpad(true)} disabled={!canAgentCall()} title="Dial any number"><Phone size={18}/><span>Dialpad</span></button>
               <button className="end" onClick={finaliseCall} disabled={callState === 'idle'}><PhoneOff size={18}/><span>End Call</span></button>
             </div>
           </div>
           <div className="ref-recording"><span><i></i> REC</span><span>Not recording (recording integration unavailable)</span><button disabled>Recording unavailable</button></div>
-          <div className="ref-current-number"><span>☎</span><div><small>Current Number</small><strong>{activeLead?.mobile || '--'}</strong></div><button onClick={handleCopyMobile}>⧉</button></div>
+          <div className="ref-current-number"><span>☎</span><div><small>Current Number</small><strong>{dialedNumber || activeLead?.mobile || '--'}</strong></div><button onClick={handleCopyMobile}>⧉</button></div>
+          {activeNumbers.length > 1 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0' }}>
+              {activeNumbers.map(n => (
+                <button
+                  key={n.number}
+                  disabled={!canAgentCall() || callState !== 'idle'}
+                  onClick={() => makeCall(n.number)}
+                  title={`Call ${n.label}`}
+                  style={{ padding: '4px 10px', borderRadius: 999, border: '1px solid #7b1113', background: '#fff', color: '#7b1113', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                >📞 {n.label}: {n.number}</button>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="ref-card ref-disposition-card">
           <h2>CALL DISPOSITION</h2>
+          {dialpadCall && !dialpadCall.leadId && (
+            <div style={{ margin: '0 0 10px', padding: '8px 10px', borderRadius: 8, background: '#fef3c7', color: '#92400e', fontSize: 13 }}>
+              Saving for dialpad number <b>{dialpadCall.number}</b> (not a lead).
+              {!callInFlight && <button type="button" onClick={clearDialpadCall} style={{ marginLeft: 8, border: 'none', background: 'transparent', textDecoration: 'underline', cursor: 'pointer', color: 'inherit' }}>Skip</button>}
+            </div>
+          )}
           <div className="ref-form-group"><label>Outcome <b>*</b></label><select value={outcome} onChange={e => setOutcome(e.target.value)}>{['Interested','Not Interested','Call Back','No Answer','Converted','In Progress'].map(o => <option key={o}>{o}</option>)}</select></div>
           <div className="ref-form-group"><label>Interested In</label><div className="ref-check-row">{['School','College','Both'].map(item => <label key={item}><input type="checkbox" checked={interestedIn.includes(item)} onChange={() => setInterestedIn(p => p.includes(item) ? p.filter(x => x !== item) : [...p, item])}/>{item}</label>)}</div></div>
           <div className="ref-form-group"><label>Customer Sentiment</label><div className="ref-sentiments">{[['😊','Positive'],['😐','Neutral'],['😡','Negative']].map(([icon,label]) => <button key={label} className={sentiment === label ? 'active' : ''} onClick={() => setSentiment(label)}><span>{icon}</span>{label}</button>)}</div></div>
-          <div className="ref-form-group"><label>Next Follow-up Date & Time *</label><input type="datetime-local" value={followUpDate} onChange={e => setFollowUpDate(e.target.value)} required /></div>
-          <div className="ref-form-group"><label>Follow-up Note *</label><textarea rows={2} maxLength={1000} value={followUpNote} onChange={e => setFollowUpNote(e.target.value)} placeholder="What should be discussed in the next follow-up?" required /></div>
+          <div className="ref-form-group"><label>Next Follow-up Date & Time (optional)</label><input type="datetime-local" value={followUpDate} onChange={e => setFollowUpDate(e.target.value)} /></div>
+          <div className="ref-form-group"><label>Follow-up Note (optional)</label><textarea rows={2} maxLength={1000} value={followUpNote} onChange={e => setFollowUpNote(e.target.value)} placeholder="What should be discussed in the next follow-up?" /></div>
           <div className="ref-form-group"><label>Remarks</label><textarea rows={4} maxLength={500} value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="Type remarks about this call..."/><small>{remarks.length}/500</small></div>
-          <button className="ref-save-outcome" onClick={handleSaveDisposition} disabled={savingOutcome || !activeLead}>{savingOutcome ? 'Saving...' : 'SAVE OUTCOME & CONTINUE'}</button>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 10px', fontSize: 13, color: '#374151' }}>
+            <input type="checkbox" checked={autoNext} onChange={e => toggleAutoNext(e.target.checked)} />
+            After saving, open the call window for the next lead automatically
+          </label>
+          <button className="ref-save-outcome" onClick={handleSaveDisposition} disabled={savingOutcome || (!activeLead && !(dialpadCall && !dialpadCall.leadId))}>{savingOutcome ? 'Saving...' : 'SAVE OUTCOME & CONTINUE'}</button>
         </section>
       </div>
 
@@ -1440,7 +1932,7 @@ const makeCall = async (number) => {
                 {[['Lead ID', activeLead.leadId || activeLead.id],['Organization', activeLead.organization || activeLead.name],['Contact Person', activeLead.contactPerson || '--'],['Mobile', activeLead.mobile || '--'],['Email', activeLead.email || '--']].map(([k,v]) => <div className="ref-info-row" key={k}><span>{k}</span><strong>{v}</strong></div>)}
               </div>
               <div className="ref-info-col">
-                {[['District', activeLead.district || '--'],['Area', activeLead.area || '--'],['Category', activeLead.category || 'School'],['Source', activeLead.source || '--'],['Campaign', activeLead.campaign || '--']].map(([k,v]) => <div className="ref-info-row" key={k}><span>{k}</span><strong>{v}</strong></div>)}
+                {[['Phone Numbers', activeNumbers.length ? activeNumbers.map(n => n.number).join(' · ') : (activeLead.mobile || '--')],['District', activeLead.district || '--'],['Area', activeLead.area || '--'],['Category', activeLead.category || 'School'],['Source', activeLead.source || '--'],['Campaign', activeLead.campaign || '--']].map(([k,v]) => <div className="ref-info-row" key={k}><span>{k}</span><strong>{v}</strong></div>)}
               </div>
             </> : <div className="cp-empty">Select a lead to view customer details.</div>}
           </div>
@@ -1489,13 +1981,36 @@ const makeCall = async (number) => {
                 <div className="ref-note-footer"><span>{notes.length}/2000 · Next: UP{getLeadUpdates(activeLead).reduce((max, item) => Math.max(max, item.number), 0) + 1}</span><button onClick={handleSaveNotes} disabled={!activeLead || !notes.trim()}>Save Update</button></div>
               </div>
             </div>}
-            {detailTab === 'Call History' && <div className="ref-scroll-panel"><strong>Call History</strong>{callHistory.slice(0,6).map((c,i)=><div className="ref-call-history-row" key={c.id || i}><span>{c.time || c.endTime}</span><b>{c.duration}</b>{renderStatus(c.status)}<button onClick={() => {const lead = queue.find(l => l.id === c.leadId || l._id === c.leadId) || {...c}; startCall(lead)}}><PhoneCall size={15}/></button></div>)}{callHistory.length === 0 && <p>No call history yet.</p>}</div>}
+            {detailTab === 'Call History' && <div className="ref-scroll-panel">
+              <strong>Call History{activeLead ? ` — ${activeLead.name}` : ''}</strong>
+              <p style={{ margin: '4px 0 8px', fontSize: 13 }}>
+                {leadCalls.length > 0 ? `Called ${leadCalls.length} time${leadCalls.length > 1 ? 's' : ''}` : 'Not called yet'}
+              </p>
+              {leadCalls.map((c, i) => (
+                <div className="ref-call-history-row" key={c.id || i}>
+                  <span>#{leadCalls.length - i} · {fmtCallStamp(c.startedAt || c.createdAt)}</span>
+                  <b>{c.duration ? fmtTime(c.duration) : '00:00'}</b>
+                  {renderStatus(c.outcome || c.callStatus)}
+                  {c.agentName && <small style={{ color: '#6b7280' }}>{c.agentName}</small>}
+                </div>
+              ))}
+              {leadCalls.length === 0 && <p>No calls to this lead yet.</p>}
+              <strong style={{ display: 'block', marginTop: 14 }}>My recent calls (including dialpad)</strong>
+              {callHistory.slice(0, 20).map((c) => (
+                <div className="ref-call-history-row" key={`mine-${c.id}`}>
+                  <span>{c.name} · {c.number} · {fmtCallStamp(c.startedAt)}</span>
+                  <b>{c.duration}</b>
+                  {renderStatus(c.status)}
+                </div>
+              ))}
+              {callHistory.length === 0 && <p>No calls yet.</p>}
+            </div>}
             {detailTab === 'Follow-ups' && <div className="ref-scroll-panel"><strong>Upcoming Follow-ups</strong>{followUps.length ? followUps.slice(0,6).map((f,i)=><div className="ref-followup-row" key={f.id || i}><div><b>{f.lead || 'Lead'} · {f.date}{f.time ? ` | ${f.time}` : ''}</b><span>{f.note || 'Follow-up scheduled'}</span></div><em>{f.type || f.status || 'Pending'}</em></div>) : <p>No follow-ups scheduled.</p>}</div>}
           </div>
 
           <div className="ref-mini-history">
             <div className="ref-panel-title">Call History</div>
-            {callHistory.slice(0,3).map((c,i)=><div className="ref-mini-row" key={c.id || i}><div><b>{c.time || c.endTime || '--'}</b><span>{c.duration}</span></div>{renderStatus(c.status)}</div>)}
+            {callHistory.slice(0,3).map((c,i)=><div className="ref-mini-row" key={c.id || i}><div><b>{c.time || c.endTime || '--'}</b><span>{c.number} · {c.duration}</span></div>{renderStatus(c.status)}</div>)}
             <button className="ref-view-all" onClick={() => setDetailTab('Call History')}>View All History</button>
           </div>
           <div className="ref-mini-history">
@@ -1505,6 +2020,15 @@ const makeCall = async (number) => {
           </div>
         </div>
       </section>
+
+      {showDialpad && (
+        <DialpadModal
+          onClose={() => setShowDialpad(false)}
+          onDial={handleDialpadCall}
+          canCall={canAgentCall()}
+          busy={callState !== 'idle'}
+        />
+      )}
 
       {showCallInit && (
         <CallInitiationModal
@@ -1523,3 +2047,5 @@ const makeCall = async (number) => {
 };
 
 export default CallPanel;
+
+
