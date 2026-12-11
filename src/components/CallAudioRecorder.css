@@ -1,0 +1,4 @@
+
+.crm-audio-recorder{position:fixed;bottom:18px;left:280px;z-index:1100;width:min(330px,calc(100vw - 32px));background:white;color:#1f2937;border:1px solid #d1d5db;border-radius:12px;box-shadow:0 8px 24px #0002;padding:12px;display:flex;flex-direction:column;gap:7px;font-size:13px}
+.crm-audio-recorder strong{color:#7b1113}.crm-audio-recorder small{line-height:1.4}.crm-audio-recorder button{border:1px solid #7b1113;border-radius:6px;padding:7px 10px;background:#7b1113;color:white;cursor:pointer}.crm-audio-recorder button:disabled{opacity:.5;cursor:default}.crm-audio-levels label{display:flex;justify-content:space-between;align-items:center;gap:8px}.crm-audio-levels meter{width:65%}
+@media(max-width:800px){.crm-audio-recorder{left:12px;bottom:12px}}

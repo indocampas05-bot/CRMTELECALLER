@@ -10,6 +10,8 @@ import {
 } from "react-icons/fi";
 import attendanceService from "../../services/attendanceService";
 import { dashboardService } from "../../services/dashboardService";
+import { callService } from "../../services/callService";
+import CallPeriodStats from "../../components/PeriodFilter/CallPeriodStats";
 import "./Dashboard.css";
 
 const money = value =>
@@ -18,6 +20,8 @@ const money = value =>
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(Number(value || 0));
+
+const fetchMyCallStats = (filter) => callService.getStats(filter);
 
 const Dashboard = ({ onNavigate }) => {
   const [data, setData] = useState(null);
@@ -58,9 +62,9 @@ const Dashboard = ({ onNavigate }) => {
 
   const cards = useMemo(() => [
     { label: "My Leads", value: summary.totalLeads ?? 0, icon: <FiUsers />, page: "leads", color: "#2563eb", bg: "#eff6ff" },
-    { label: "Calls Made", value: summary.callsMade ?? 0, icon: <FiPhoneCall />, page: "callpanel", color: "#7b1113", bg: "#fdf2f2" },
-    { label: "Connected", value: summary.connectedCalls ?? 0, icon: <FiCheckCircle />, page: "reports", color: "#16a34a", bg: "#f0fdf4" },
-    { label: "Missed / No Answer", value: summary.missedCalls ?? 0, icon: <FiPhoneMissed />, page: "callpanel", color: "#dc2626", bg: "#fef2f2" },
+    { label: "Calls Made (All Time)", value: summary.callsMade ?? 0, icon: <FiPhoneCall />, page: "callpanel", color: "#7b1113", bg: "#fdf2f2" },
+    { label: "Connected (All Time)", value: summary.connectedCalls ?? 0, icon: <FiCheckCircle />, page: "reports", color: "#16a34a", bg: "#f0fdf4" },
+    { label: "Missed / No Answer (All Time)", value: summary.missedCalls ?? 0, icon: <FiPhoneMissed />, page: "callpanel", color: "#dc2626", bg: "#fef2f2" },
     { label: "Follow-ups", value: summary.followUps ?? 0, icon: <FiRefreshCw />, page: "followups", color: "#d97706", bg: "#fffbeb" },
     { label: "Converted", value: summary.clientsConverted ?? 0, icon: <FiTrendingUp />, page: "clients", color: "#7c3aed", bg: "#f5f3ff" },
     { label: "Payments", value: money(summary.paymentsCollected), icon: <FiDollarSign />, page: "payments", color: "#059669", bg: "#ecfdf5" },
@@ -108,6 +112,8 @@ const Dashboard = ({ onNavigate }) => {
           </div>
         </div>
       </div>
+
+      <CallPeriodStats title="My Call Performance" fetchStats={fetchMyCallStats} />
 
       <div className="db-summary-grid">
         {cards.map(card => (
@@ -207,3 +213,4 @@ const Dashboard = ({ onNavigate }) => {
 };
 
 export default Dashboard;
+

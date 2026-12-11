@@ -25,6 +25,14 @@ const request = async (endpoint, options = {}) => {
   }
   return response.json();
 };
+// ?period=today|week|month|year  or  ?from=yyyy-MM-dd[&to=yyyy-MM-dd]   (Indian time, decided by the server)
+const filterQuery = (filter) => {
+  if (!filter) return '';
+  const p = new URLSearchParams();
+  if (filter.from) { p.set('from', filter.from); if (filter.to) p.set('to', filter.to); }
+  else p.set('period', String(filter.period || 'today').toLowerCase());
+  return `?${p.toString()}`;
+};
 export const callService = {
   // Create
   create: (data) => request('/calls', {
@@ -47,10 +55,13 @@ export const callService = {
   // Get
   getById: (id) => request(`/calls/${id}`),
   getByLead: (leadId) => request(`/calls/lead/${leadId}`),
-  getMyCalls: () => request('/calls/agent'),
-  getAgentCalls: (username) => request(`/calls/agent/${username}`),
-  getStats: () => request('/calls/stats'),
-  getAllStats: () => request('/calls/stats/all'),
+  getMyCalls: (filter) => request(`/calls/agent${filterQuery(filter)}`),
+  getAgentCalls: (username, filter) => request(`/calls/agent/${encodeURIComponent(username)}${filterQuery(filter)}`),
+  // no filter = today. filter = { period } or { from, to }
+  getStats: (filter) => request(`/calls/stats${filterQuery(filter)}`),
+  // today / week / month / year in one request
+  getPeriodStats: () => request('/calls/stats/periods'),
+  getAllStats: (filter) => request(`/calls/stats/all${filterQuery(filter)}`),
   getByDateRange: (start, end) => request(`/calls/date-range?start=${start}&end=${end}`),
   // Delete
   delete: (id) => request(`/calls/${id}`, {
@@ -61,3 +72,4 @@ export const callService = {
   }),
 };
 export default callService;
+

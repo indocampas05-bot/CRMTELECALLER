@@ -219,7 +219,21 @@ async function companionStatus() {
   return request('/local-sim/calls/companion-status');
 }
 
+async function activeIncoming() {
+  return request('/local-sim/calls/incoming/active');
+}
+
+async function pendingIncoming() { return request('/local-sim/calls/incoming/pending'); }
+async function incomingHistory() { return request('/local-sim/calls/incoming/history'); }
+async function saveIncomingDisposition(id, data) {
+  return post(`/local-sim/calls/incoming/${encodeURIComponent(id)}/disposition`, data);
+}
+
 const localSimCallService = {
+  pendingIncoming,
+  incomingHistory,
+  saveIncomingDisposition,
+  activeIncoming,
   companionStatus,
   call,
   answer,

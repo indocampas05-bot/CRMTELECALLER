@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import Sidebar from "../components/Sidebar/Sidebar";
 import Navbar from "../components/Navbar/Navbar";
 import FollowUpReminders from "../components/FollowUpReminders/FollowUpReminders";
+import IncomingSimCall from "../components/IncomingSimCall/IncomingSimCall";
+import CallAudioRecorder from "../components/CallAudioRecorder";
 import "./MainLayout.css";
 
 const MainLayout = ({ children, activePage, onNavigate }) => {
@@ -22,6 +24,8 @@ const MainLayout = ({ children, activePage, onNavigate }) => {
 
       {/* Pops up when a scheduled follow-up date/time arrives (works on every page) */}
       <FollowUpReminders onNavigate={onNavigate} />
+      <IncomingSimCall />
+      <CallAudioRecorder />
     </div>
   );
 };

@@ -241,6 +241,15 @@ export const leadService = {
   },
  
 
+  // Replace the phone-number set for an existing lead (same lead ID).
+  updatePhoneNumbers: (id, phoneNumbers) => apiCall(
+    `/leads/${encodeURIComponent(id)}/phone-numbers`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ phoneNumbers }),
+    }
+  ),
+
   // ============================================================
   // ADD NEXT TELECALLER UPDATE (UPn) - saved atomically in MongoDB
   // ============================================================

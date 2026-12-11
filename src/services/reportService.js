@@ -25,16 +25,26 @@ const request = async (path) => {
   return response.json();
 };
 
+// arg = 'MONTH' | { period: 'MONTH', from: 'yyyy-MM-dd', to: 'yyyy-MM-dd' }   (from/to win over period)
+const q = (arg = 'MONTH') => {
+  const f = typeof arg === 'string' ? { period: arg } : (arg || {});
+  const p = new URLSearchParams();
+  p.set('period', f.period || 'MONTH');
+  if (f.from) { p.set('from', f.from); if (f.to) p.set('to', f.to); }
+  return p.toString();
+};
+
 export const reportService = {
   getMyReport: (period = 'MONTH') =>
-    request(`/reports/mine?period=${encodeURIComponent(period)}`),
+    request(`/reports/mine?${q(period)}`),
 
   getOverallReport: (period = 'MONTH') =>
-    request(`/reports/overall?period=${encodeURIComponent(period)}`),
+    request(`/reports/overall?${q(period)}`),
 
   getTelecallerReports: (period = 'MONTH') =>
-    request(`/reports/telecallers?period=${encodeURIComponent(period)}`),
+    request(`/reports/telecallers?${q(period)}`),
 
   getTelecallerReport: (username, period = 'MONTH') =>
-    request(`/reports/telecallers/${encodeURIComponent(username)}?period=${encodeURIComponent(period)}`),
+    request(`/reports/telecallers/${encodeURIComponent(username)}?${q(period)}`),
 };
+

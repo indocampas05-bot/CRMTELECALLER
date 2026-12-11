@@ -14,7 +14,7 @@ const STATUS_STYLE = {
   Converted: { bg: '#d1fae5', color: '#065f46' },
   'No Response': { bg: '#e0e7ff', color: '#4338ca' },
 };
-const STATUSES = ['All Status', 'New', 'Contacted', 'Interested', 'Not Interested', 'Follow-up', 'Converted', 'No Response'];
+const STATUSES = ['All Status', 'New', 'Contacted', 'Interested', 'Not Interested', 'Follow-up', 'Converted', 'No Response', 'No Answer', 'No Incoming', 'Not Reachable / Out of Order', 'Not Existing'];
 
 const fmt = value => {
   if (value === null || value === undefined || value === '') return '—';

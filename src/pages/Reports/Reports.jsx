@@ -14,6 +14,7 @@ const PERIODS = [
   { value: "TODAY", label: "Today" },
   { value: "WEEK", label: "This Week" },
   { value: "MONTH", label: "This Month" },
+  { value: "YEAR", label: "This Year" },
   { value: "ALL", label: "All Time" },
 ];
 
@@ -38,6 +39,11 @@ const exportCsv = (rows, filename) => {
 
 const ReportView = ({ admin = false }) => {
   const [period, setPeriod] = useState("MONTH");
+  // optional picked date / range (Indian time). When "from" is set it wins over the period.
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const filter = { period, from, to };
+  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   const [report, setReport] = useState(null);
   const [telecallers, setTelecallers] = useState([]);
   const [selectedUsername, setSelectedUsername] = useState("");
@@ -53,15 +59,15 @@ const ReportView = ({ admin = false }) => {
     try {
       if (admin) {
         const [overall, rows] = await Promise.all([
-          reportService.getOverallReport(period),
-          reportService.getTelecallerReports(period),
+          reportService.getOverallReport(filter),
+          reportService.getTelecallerReports(filter),
         ]);
         setReport(overall);
         setTelecallers(Array.isArray(rows) ? rows : []);
         setSelectedUsername("");
         setSelectedReport(null);
       } else {
-        setReport(await reportService.getMyReport(period));
+        setReport(await reportService.getMyReport(filter));
       }
     } catch (e) {
       setError(e.message || "Unable to load report data.");
@@ -72,7 +78,7 @@ const ReportView = ({ admin = false }) => {
 
   useEffect(() => {
     load();
-  }, [period]);
+  }, [period, from, to]);
 
   const openTelecaller = async username => {
     if (!username) {
@@ -85,7 +91,7 @@ const ReportView = ({ admin = false }) => {
     setError("");
     try {
       setSelectedUsername(username);
-      setSelectedReport(await reportService.getTelecallerReport(username, period));
+      setSelectedReport(await reportService.getTelecallerReport(username, filter));
     } catch (e) {
       setError(e.message || "Unable to load telecaller report.");
     } finally {
@@ -149,6 +155,34 @@ const ReportView = ({ admin = false }) => {
               <option key={item.value} value={item.value}>{item.label}</option>
             ))}
           </select>
+
+          <input
+            type="date"
+            className="rp-select"
+            max={todayStr}
+            value={from}
+            title="Pick a date (or the start of a range)"
+            onChange={e => {
+              const v = e.target.value;
+              setFrom(v);
+              if (!v || (to && to < v)) setTo("");
+            }}
+          />
+          <input
+            type="date"
+            className="rp-select"
+            max={todayStr}
+            min={from || undefined}
+            value={to}
+            disabled={!from}
+            title="End date (optional)"
+            onChange={e => setTo(e.target.value)}
+          />
+          {from && (
+            <button className="rp-btn rp-btn-outline" onClick={() => { setFrom(""); setTo(""); }}>
+              Clear date
+            </button>
+          )}
 
           <button className="rp-btn rp-btn-outline" onClick={load}>
             <FaSyncAlt /> Refresh
@@ -327,3 +361,4 @@ const ReportView = ({ admin = false }) => {
 };
 
 export default function Reports() { return <ReportView />; }
+
