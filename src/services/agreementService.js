@@ -1,5 +1,5 @@
 // src/services/agreementService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://crmbackend-5d2o.onrender.com/api';
 const REQUEST_TIMEOUT = 30000;
 
 const auth = (json = true) => {

@@ -1,5 +1,5 @@
 
-const BASE=(import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api').replace(/\/+$/,'');
+const BASE=(import.meta.env.VITE_API_BASE || 'https://crmbackend-5d2o.onrender.com/api').replace(/\/+$/,'');
 export function recordingToken() {
   return localStorage.getItem('token') || localStorage.getItem('accessToken') || localStorage.getItem('jwt') || '';
 }
