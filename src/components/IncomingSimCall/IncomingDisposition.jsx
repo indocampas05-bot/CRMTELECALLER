@@ -42,7 +42,7 @@ function Form({ call, count, onSaved, onLater }) {
         <label>School / Company<input maxLength={200} value={org} onChange={e=>setOrg(e.target.value)} placeholder="Organisation name"/></label>
         <label>Outcome *<select required value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="">Choose outcome</option>{outcomes.map(o=><option key={o}>{o}</option>)}</select></label>
         <label>Call notes<textarea maxLength={2000} rows={3} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Who called and why?"/></label>
-        <small>Call history is saved separately from audio. Audio capture is unavailable in this build.</small>
+        <small>Call history and audio recording are saved separately. Recorded audio, if available, can be reviewed by Super Admin.</small>
         {error && <div role="alert" className="incoming-sim-error">{error}</div>}
         <div className="incoming-disposition-actions"><button type="button" disabled={saving} onClick={onLater}>Save later</button><button type="submit" disabled={saving}>{saving?'Saving…':'Save call details'}</button></div>
       </form>
@@ -67,6 +67,18 @@ export default function IncomingDisposition({ active }) {
     poll();
     return ()=>{stopped=true;clearTimeout(timer);};
   },[]);
+  const historyOpen=history!==null;
+  useEffect(()=>{
+    if(!historyOpen)return undefined;
+    let stopped=false,timer;
+    async function refresh(){
+      try {const rows=await sim.incomingHistory();if(!stopped)setHistory(Array.isArray(rows)?rows:[]);}
+      catch(e){if(!stopped)setError(e.message||'Unable to refresh history');}
+      finally{if(!stopped)timer=setTimeout(refresh,2500);}
+    }
+    timer=setTimeout(refresh,2500);
+    return ()=>{stopped=true;clearTimeout(timer);};
+  },[historyOpen]);
   const visible=pending.filter(c=>!savedIds.includes(c.requestId));
   const call=visible[0]?.matches ? visible[0] : null;
   useEffect(()=>{setLater(false);},[call?.requestId]);

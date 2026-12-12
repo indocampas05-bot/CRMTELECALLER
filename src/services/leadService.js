@@ -29,7 +29,7 @@ const apiCall = async (endpoint, options = {}) => {
     // not cookies, so credentials:'include' isn't needed anyway.
   });
 
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401 && token && token === getToken()) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
 

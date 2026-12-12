@@ -815,7 +815,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
     if (st === 'CONNECTED') {
       wasConnectedRef.current = true;
       // the server counts the talk time (hold excluded); sync the timer with it on every poll
-      if ((changed || duration > 0) && Number.isFinite(duration)) setElapsed(duration);
+      if (Number.isFinite(duration)) setElapsed(duration);
       setCallState('connected');
       setIsCallActive(true);
       if (changed) showToast(`Call connected with ${leadName}.`, 'success');
@@ -824,7 +824,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
     if (st === 'ON_HOLD') {
       wasConnectedRef.current = true;
-      if ((changed || duration > 0) && Number.isFinite(duration)) setElapsed(duration);
+      if (Number.isFinite(duration)) setElapsed(duration);
       setCallState('onhold');
       setIsCallActive(true);
       if (changed) showToast('Phone call is on hold. Talk-time timer paused.', 'info');
@@ -833,9 +833,9 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
     // Final states: COMPLETED, NO_ANSWER, BUSY, REJECTED, FAILED, CANCELLED
     // talk time > 0 means the client answered, even if the CONNECTED status was never seen by this page
-    const answered = wasConnectedRef.current || duration > 0 || (st === 'COMPLETED' && Number(elapsed) > 0);
+    const answered = cmd.durationExact === true ? duration > 0 : (cmd.answered === true || duration > 0 || wasConnectedRef.current);
     // final talk time: server value first, then the on-screen timer as a fallback
-    const finalDuration = Math.max(0, Number(duration || elapsed || 0));
+    const finalDuration = Math.max(0, Number(cmd.duration ?? 0) || 0);
     setCallState('idle');
     setIsCallActive(false);
     setLastCallDuration(finalDuration);
@@ -891,6 +891,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
     let stopped = false;
     let failures = 0;
+    let timer;
     const callId = currentCallId;
 
     const tick = async () => {
@@ -906,18 +907,32 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
         } else if (!stopped && failures === 6) {
           showToast('Lost contact with the CRM server while checking the call.', 'error');
         }
+      } finally {
+        if (!stopped) timer = setTimeout(tick, 1000);
       }
     };
 
     tick();
-    const timer = setInterval(tick, 1000);
     return () => {
       stopped = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [currentCallId, callInFlight]);
 
   // ── Is MY Windows companion online and my phone connected? ─────────────────
+  const [incomingLive, setIncomingLive] = useState(null);
+  useEffect(() => {
+    let alive = true, timeout;
+    async function pollIncoming() {
+      try {
+        const data = await localSimCallService.activeIncoming();
+        if (alive) setIncomingLive(data?.requestId ? data : null);
+      } catch (_) { if (alive) setIncomingLive(null); }
+      finally { if (alive) timeout = setTimeout(pollIncoming, 1000); }
+    }
+    pollIncoming();
+    return () => { alive = false; clearTimeout(timeout); };
+  }, []);
   const [bridgeHealth, setBridgeHealth] = useState({ state: 'UNKNOWN', message: '' });
   useEffect(() => {
     let stopped = false;
@@ -1221,23 +1236,24 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
     try {
       const calls = await callService.getMyCalls();
       if (calls && Array.isArray(calls)) {
-        setCallHistory(calls.map(call => ({
+        setCallHistory(calls.filter(call => String(call.callStatus || '').toLowerCase() !== 'outcome_only').map(call => ({
           id: call.id || `call-${Math.random().toString(36).substr(2, 9)}`,
           leadId: call.leadId || '',
-          name: call.leadName || 'Unknown',
+          name: call.leadName || call.contactPerson || (call.direction === 'incoming' ? 'Incoming caller' : 'Unknown'),
           mobile: call.leadMobile || '',
-          number: call.calledNumber || call.leadMobile || '',
+          number: call.calledNumber || call.callerNumber || call.leadMobile || '',
+          direction: call.direction || 'outgoing',
           startedAt: call.startedAt || call.createdAt || '',
           contactPerson: call.contactPerson || '',
           category: call.category || '',
           status: call.outcome || (call.callStatus === 'no_answer' ? 'No Answer' : call.callStatus) || 'Completed',
-          time: call.startedAt ? new Date(call.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+          time: call.startedAt ? new Date(call.startedAt).toLocaleTimeString('en-IN', { timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit' }) : '',
           duration: call.duration ? fmtTime(call.duration) : '00:00',
           durationSeconds: Number(call.duration) || 0,
           callStatus: call.callStatus || '',
           notes: call.notes || '',
           outcome: call.outcome || (call.callStatus === 'no_answer' ? 'No Answer' : call.callStatus) || 'Completed',
-          endTime: call.endedAt ? new Date(call.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+          endTime: call.endedAt ? new Date(call.endedAt).toLocaleTimeString('en-IN', { timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit' }) : '',
           initials: call.leadName?.split(' ').map(w => w[0]).join('') || '??',
         })));
       }
@@ -1275,7 +1291,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
 
   // Keep the numbers fresh (late talk-time corrections, calls finished by the server after a refresh).
   useEffect(() => {
-    const timer = setInterval(() => { if (!document.hidden) loadCallStats(); }, 30000);
+    const timer = setInterval(() => { if (!document.hidden) { loadCallStats(); loadCallHistory(); } }, 5000);
     const refreshIncoming = () => { loadCallStats(); loadCallHistory(); };
     window.addEventListener('incoming-disposition-saved', refreshIncoming);
     return () => { clearInterval(timer); window.removeEventListener('incoming-disposition-saved', refreshIncoming); };
@@ -1362,11 +1378,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
   }, [activeLead, loadActivityHistory]);
 
   useEffect(() => {
-    if (callState === 'connected') {
-      timerRef.current = setInterval(() => setElapsed(e => e + 1), 1000);
-    } else {
-      clearInterval(timerRef.current);
-    }
+    clearInterval(timerRef.current);
     return () => clearInterval(timerRef.current);
   }, [callState]);
 
@@ -2041,7 +2053,12 @@ const handleDialpadCall = async (rawNumber) => {
         </section>
 
         <section className="ref-card ref-active-card">
-          <div className="ref-card-title-row"><h2>ACTIVE CALL</h2><span className={`ref-live ${callState === 'connected' ? 'on' : ''}`}><i></i>{callState === 'idle' ? 'Ready' : `${callStateLabel[callState]}${isMuted ? ' • Muted' : ''}`}</span></div>
+          {incomingLive && <div className="crm-incoming-live" role="status">
+            <span>Incoming · {incomingLive.leadMobile || 'Unknown caller'}</span>
+            <strong>{incomingLive.status === 'CONNECTED' ? 'Call Connected' : incomingLive.status === 'ON_HOLD' ? 'On Hold' : 'Ringing'}</strong>
+            <span className="crm-incoming-time">{fmtTime(Number(incomingLive.duration) || 0)}</span>
+          </div>}
+          <div className="ref-card-title-row"><h2>ACTIVE CALL</h2><span className={`ref-live ${callState === 'connected' || incomingLive?.status === 'CONNECTED' ? 'on' : ''}`}><i></i>{incomingLive ? (incomingLive.status === 'CONNECTED' ? 'Call Connected' : incomingLive.status === 'ON_HOLD' ? 'On Hold' : 'Incoming — Ringing') : callState === 'idle' ? 'Ready' : `${callStateLabel[callState]}${isMuted ? ' • Muted' : ''}`}</span></div>
           <div
             title={bridgeHealth.message || ''}
             style={{

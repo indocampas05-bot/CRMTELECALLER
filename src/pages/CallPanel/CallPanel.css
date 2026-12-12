@@ -3468,3 +3468,7 @@
 .ref-up-editor label{display:block;font-size:10px;font-weight:700;color:#344054;margin-bottom:5px}
 .ref-up-editor textarea{min-height:58px;max-height:90px}
 .ref-up-editor .ref-note-footer button:disabled{opacity:.5;cursor:not-allowed}
+
+
+.crm-incoming-live{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;padding:12px;border-radius:9px;margin-bottom:12px;font-size:13px}
+.crm-incoming-live strong{font-size:14px}.crm-incoming-time{font-weight:700;font-variant-numeric:tabular-nums}

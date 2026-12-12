@@ -151,6 +151,22 @@ const Leads = ({ onNavigate }) => {
   // not receive destructive bulk actions; selection is intentionally local.
   const [selected, setSelected] = useState([]);
   const [error, setError] = useState('');
+  const [newLead, setNewLead] = useState(null);
+  const [savingLead, setSavingLead] = useState(false);
+  const [leadFormError, setLeadFormError] = useState('');
+  const openNewLead = () => { setLeadFormError(''); setNewLead({ name:'', school:'', mobile:'', email:'', area:'', schoolAddress:'', category:'School' }); };
+  const saveNewLead = async (event) => {
+    event.preventDefault();
+    if (!newLead || savingLead) return;
+    setSavingLead(true); setLeadFormError('');
+    try {
+      await leadService.createLead({ ...newLead, name:newLead.name.trim(), district:selectedDistrict });
+      setNewLead(null);
+      await Promise.all([loadLeads(selectedDistrict), loadDistricts()]);
+    } catch (e) { setLeadFormError(e.message || 'Could not save lead'); }
+    finally { setSavingLead(false); }
+  };
+
 
   const loadDistricts = useCallback(async () => {
     try {
@@ -260,7 +276,7 @@ const Leads = ({ onNavigate }) => {
 
   return (
     <div className="leads-page district-view">
-      <div className="district-view-header"><button className="btn-back" onClick={backToDistricts}><FaArrowLeft /> Districts</button><h1 className="district-view-title"><FaMapMarkerAlt /> {selectedDistrict}</h1><div className="header-actions"><button className="btn-outline-primary" onClick={() => loadLeads(selectedDistrict)}><FaSyncAlt /> Refresh</button><button className="btn-primary" onClick={() => onNavigate?.('dashboard')}><FaArrowLeft /> Back</button></div></div>
+      <div className="district-view-header"><button className="btn-back" onClick={backToDistricts}><FaArrowLeft /> Districts</button><h1 className="district-view-title"><FaMapMarkerAlt /> {selectedDistrict}</h1><div className="header-actions"><button className="btn-primary" onClick={openNewLead}>+ Add Lead</button><button className="btn-outline-primary" onClick={() => loadLeads(selectedDistrict)}><FaSyncAlt /> Refresh</button><button className="btn-primary" onClick={() => onNavigate?.('dashboard')}><FaArrowLeft /> Back</button></div></div>
       {error && <div className="lead-error">{error}</div>}
       {!loading && <div className="stats-bar"><div className="stat-chip"><span className="stat-chip-icon">📊</span><div><div className="stat-chip-label">Total Leads</div><div className="stat-chip-val">{stats.total}</div></div></div><div className="stat-chip"><span className="stat-chip-icon">💚</span><div><div className="stat-chip-label">Interested</div><div className="stat-chip-val">{stats.interested}</div></div></div><div className="stat-chip"><span className="stat-chip-icon">🔄</span><div><div className="stat-chip-label">Follow-up</div><div className="stat-chip-val">{stats.followup}</div></div></div><div className="stat-chip"><span className="stat-chip-icon">✅</span><div><div className="stat-chip-label">Converted</div><div className="stat-chip-val">{stats.converted}</div></div></div><div className="stat-chip"><span className="stat-chip-icon">⏳</span><div><div className="stat-chip-label">Pending</div><div className="stat-chip-val">{stats.pending}</div></div></div></div>}
       <div className="leads-main">
@@ -270,6 +286,19 @@ const Leads = ({ onNavigate }) => {
         {!loading && <div className="pagination-bar"><div className="rows-select">Rows per page: <select value={rowsPerPage} onChange={e => setRowsPerPage(Number(e.target.value))}><option value="10">10</option><option value="25">25</option><option value="50">50</option></select></div><div className="pagination-controls"><button className="page-btn" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>‹</button><span>Page {page} of {totalPages}</span><button className="page-btn" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>›</button></div></div>}
       </div>
       {!loading && filtered.length > 0 && <div className="lead-data-note">Showing every Excel column uploaded by the Super Admin for this district; use View for the complete record or Call to start a call.</div>}
+      {newLead && <div className="crm-newlead-overlay"><form className="crm-newlead-modal" onSubmit={saveNewLead}>
+        <header><div><h2>Add New Lead</h2><p>{selectedDistrict} · Assigned district</p></div><button type="button" onClick={()=>setNewLead(null)} disabled={savingLead} aria-label="Close">×</button></header>
+        {leadFormError && <div className="lead-error" role="alert">{leadFormError}</div>}
+        <div className="crm-newlead-grid">
+          {[
+            ['name','Contact / client name', 'text',true],['school','School / organization','text',false],
+            ['mobile','Mobile number','tel',true],['email','Email address','email',false],
+            ['area','Area','text',false],['schoolAddress','Address','text',false]
+          ].map(([key,label,type,required])=><label key={key}>{label}<input type={type} required={required} value={newLead[key]} onChange={e=>setNewLead(v=>({...v,[key]:e.target.value}))}/></label>)}
+          <label>Category<input required value={newLead.category} onChange={e=>setNewLead(v=>({...v,category:e.target.value}))}/></label>
+        </div>
+        <footer><button type="button" className="btn-outline-primary" disabled={savingLead} onClick={()=>setNewLead(null)}>Cancel</button><button className="btn-primary" type="submit" disabled={savingLead}>{savingLead?'Saving…':'Save Lead'}</button></footer>
+      </form></div>}
       <LeadDetails lead={viewLead} onClose={() => setViewLead(null)} onCall={handleCall} />
     </div>
   );

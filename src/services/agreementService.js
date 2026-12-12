@@ -75,7 +75,8 @@ export const agreementService = {
   submit: (id) => request(`/agreements/${encodeURIComponent(id)}/submit`, { method: 'POST' }),
   approve: (id, remark = '') => request(`/agreements/${encodeURIComponent(id)}/approve`, { method: 'POST', body: JSON.stringify({ remark }) }),
   reject: (id, reason = '') => request(`/agreements/${encodeURIComponent(id)}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
-  send: (id, channel = 'WhatsApp') => request(`/agreements/${encodeURIComponent(id)}/send`, { method: 'POST', body: JSON.stringify({ channel }) }),
+  updateDeliveryContacts: (id, email, phone) => request(`/agreements/${encodeURIComponent(id)}/delivery-contacts`, { method: 'PATCH', body: JSON.stringify({ email, phone }) }),
+  send: (id, channel = 'WhatsApp') => request(`/agreements/${encodeURIComponent(id)}/send`, { method: 'POST', body: JSON.stringify({ channel, confirmed: 'true' }) }),
   remove: (id) => request(`/agreements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // ============================================================

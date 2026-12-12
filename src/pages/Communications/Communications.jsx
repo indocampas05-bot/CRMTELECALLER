@@ -235,6 +235,12 @@ const Communications = () => {
   const [activeChat, setActiveChat] = useState(GROUP_ID);
   const [participants, setParticipants] = useState([]);
   const [messages, setMessages] = useState([]);
+  const viewRef = useRef({});
+  const requestSeq = useRef(0);
+  useEffect(() => () => { ++requestSeq.current; inFlight.current.clear(); }, []);
+  const inFlight = useRef(new Map());
+  viewRef.current = { mode: 'chat', chat: activeChat, token: localStorage.getItem('token') };
+
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -269,39 +275,49 @@ const Communications = () => {
   };
 
   const loadMessages = async (chatId = activeChat) => {
+    const token = localStorage.getItem('token');
+    const key = `chat:${chatId}`;
+    if (!token || inFlight.current.has(key)) return;
+    if (viewRef.current.mode !== 'chat' || viewRef.current.chat !== chatId) return;
+    const seq = ++requestSeq.current;
+    const isCurrent = () => seq === requestSeq.current &&
+      viewRef.current.mode === 'chat' && viewRef.current.chat === chatId &&
+      token === localStorage.getItem('token');
+    inFlight.current.set(key, seq);
     try {
       const data = await communicationService.getMessages(chatId);
+      if (!isCurrent()) return;
       const list = Array.isArray(data) ? data : [];
       setMessages(list);
-
-      const unread = list.filter(
-        (message) =>
-          message.senderUsername !== currentUser.username &&
-          !(message.readBy || []).includes(currentUser.username)
-      );
+      setError('');
+      const unread = list.filter(message =>
+        message.id && message.senderUsername !== currentUser.username &&
+        !(message.readBy || []).includes(currentUser.username));
       for (const message of unread) {
-        try {
-          await communicationService.markRead(message.id);
-        } catch (readError) {
-          console.warn('Read update failed:', readError);
-        }
+        if (!isCurrent()) break;
+        try { await communicationService.markRead(message.id); }
+        catch (err) { console.warn('Read update failed:', err); }
       }
     } catch (err) {
-      console.error('Communication messages error:', err);
-      setError(err.message || 'Failed to load messages');
+      if (isCurrent()) setError(err.message || 'Failed to load messages');
     } finally {
-      setLoading(false);
+      if (inFlight.current.get(key) === seq) inFlight.current.delete(key);
+      if (isCurrent()) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadParticipants();
-    loadMessages(GROUP_ID);
     const timer = setInterval(loadParticipants, 5000);
     return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
+    ++requestSeq.current;
+    inFlight.current.clear();
+    setMessages([]);
+    setLoading(true);
+    setError('');
     loadMessages(activeChat);
     const timer = setInterval(() => loadMessages(activeChat), 2000);
     return () => clearInterval(timer);
@@ -647,7 +663,7 @@ const Communications = () => {
   };
 
   return (
-    <div className="ap-page">
+    <div className="ap-page communication-page">
       <style>{`
         .comm-voice-card{display:flex;align-items:center;gap:10px;min-width:260px;max-width:360px;padding:8px 10px;border-radius:14px;background:rgba(255,255,255,.78);border:1px solid rgba(148,163,184,.22);box-shadow:0 1px 2px rgba(15,23,42,.06)}
         .comm-msg.out .comm-voice-card{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.25)}
@@ -739,7 +755,7 @@ const Communications = () => {
           <div className="comm-window-head">
             <span>{activeChatInfo?.name || 'Communication'}</span>
             <span style={{ fontSize: 12, fontWeight: 400, marginLeft: 10, color: '#666' }}>
-              {activeChatInfo?.group ? 'Group Chat' : activeChatInfo?.chatCategory === 'SUPER_ADMIN' ? 'Super Admin' : 'One-to-One Chat'}
+              {activeChatInfo?.group ? 'Group Chat' : activeChatInfo?.chatCategory === 'SUPER_ADMIN' ? String(activeChatInfo.role || 'Admin').replace(/_/g, ' ') : 'One-to-One Chat'}
             </span>
           </div>
 
@@ -815,7 +831,7 @@ const ChatListItem = ({ participant, activeChat, setActiveChat }) => {
           {participant.name}
           {unread > 0 && <span style={{ marginLeft: 8, background: '#dc2626', color: '#fff', borderRadius: 10, padding: '2px 7px', fontSize: 10 }}>{unread}</span>}
         </div>
-        <div className="comm-sub">{participant.group ? 'Group Chat' : participant.chatCategory === 'SUPER_ADMIN' ? 'Super Admin' : 'Telecaller'}</div>
+        <div className="comm-sub">{participant.group ? 'Group Chat' : participant.chatCategory === 'SUPER_ADMIN' ? String(participant.role || 'Admin').replace(/_/g, ' ') : 'Telecaller'}</div>
       </div>
     </div>
   );

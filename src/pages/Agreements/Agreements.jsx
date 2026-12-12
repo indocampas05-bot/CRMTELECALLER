@@ -34,6 +34,13 @@ export default function Agreements() {
 
   const [editing, setEditing] = useState(null);
   const [sending, setSending] = useState(null);
+  const [sharingBusy, setSharingBusy] = useState(false);
+  const [confirmChannel, setConfirmChannel] = useState('');
+  const [shareError, setShareError] = useState('');
+  const openSharing = (a) => {
+    setConfirmChannel(''); setShareError('');
+    setSending({...a, deliveryEmail:a.deliveryEmail ?? a.email ?? '', deliveryPhone:a.deliveryPhone ?? a.phone ?? ''});
+  };
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -103,54 +110,58 @@ export default function Agreements() {
     }
   };
 
-  // SEND APPROVED AGREEMENT
-  const share = async (a, channel) => {
+  const saveContacts = async () => {
+    const a = sending;
+    const saved = await agreementService.updateDeliveryContacts(a.id,a.deliveryEmail,a.deliveryPhone);
+    setItems(prev=>prev.map(x=>x.id===saved.id?saved:x));
+    setSending(saved);
+    return saved;
+  };
+
+  const downloadApprovedPdf = async () => {
+    setSharingBusy(true);setShareError('');
     try {
-      setError('');
+      const url = await agreementService.pdfBlobUrl(sending.id);
+      const link = document.createElement('a');
+      link.href=url; link.download=`${sending.agreementNo || 'Agreement'}.pdf`;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    } catch(e) { setShareError(e.message || 'Unable to download PDF'); }
+    finally { setSharingBusy(false); }
+  };
 
-      // Validate contact details before marking as sent.
-      if (channel === 'Email' && !a.email) {
-        setError('This lead has no email address.');
-        return;
-      }
-
-      if (channel === 'WhatsApp' && !String(a.phone || '').replace(/[^\d]/g, '')) {
-        setError('This lead has no WhatsApp number.');
-        return;
-      }
-
-      const saved = await agreementService.send(a.id, channel);
-
-      setItems(prev =>
-        prev.map(x => x.id === a.id ? saved : x)
-      );
-
-      const title = encodeURIComponent(
-        a.title || 'Approved Agreement'
-      );
-
-      const message = encodeURIComponent(
-        `Dear ${a.clientName || 'Client'}, your agreement has been approved. Please find the approved agreement attached or use the CRM agreement PDF shared by your Telecaller.`
-      );
-
-      if (channel === 'Email') {
-        window.location.href =
-          `mailto:${encodeURIComponent(a.email)}?subject=${title}&body=${message}`;
-      } else {
-        const phone = String(a.phone || '').replace(/[^\d]/g, '');
-
-        window.open(
-          `https://wa.me/${phone}?text=${message}`,
-          '_blank',
-          'noopener,noreferrer'
-        );
-      }
-
-      setSending(null);
-
-    } catch (e) {
-      setError(e.message || 'Unable to mark agreement as sent');
+  const share = async (channel) => {
+    if(sharingBusy)return;
+    let popup;
+    if(channel==='WhatsApp') {
+      popup=window.open('about:blank','_blank');
+      if(!popup){setShareError('Allow popups to open WhatsApp.');return;}
+      popup.opener=null;
     }
+    setSharingBusy(true);setShareError('');setConfirmChannel('');
+    try {
+      const saved=await saveContacts();
+      const target=channel==='Email'?saved.deliveryEmail:saved.deliveryPhone;
+      if(!target)throw new Error(`Enter a valid ${channel} contact.`);
+      const title=encodeURIComponent(saved.title || 'Approved Agreement');
+      const message=encodeURIComponent(`Dear ${saved.clientName || 'Client'}, please find the approved agreement attached. Thank you.`);
+      if(channel==='Email') window.location.href=`mailto:${encodeURIComponent(target)}?subject=${title}&body=${message}`;
+      else popup.location.href=`https://wa.me/${target}?text=${message}`;
+      setConfirmChannel(channel);
+    } catch(e) {
+      popup?.close(); setShareError(e.message || 'Unable to open sharing app');
+    } finally {setSharingBusy(false);}
+  };
+
+  const confirmSent=async()=>{
+    if(!confirmChannel||sharingBusy)return;
+    setSharingBusy(true);setShareError('');
+    try{
+      const saved=await agreementService.send(sending.id,confirmChannel);
+      setItems(prev=>prev.map(x=>x.id===saved.id?saved:x));
+      setSending(saved);setConfirmChannel('');
+    }catch(e){setShareError(e.message||'Unable to record delivery');}
+    finally{setSharingBusy(false);}
   };
 
   // SEARCH FILTER
@@ -325,10 +336,10 @@ export default function Agreements() {
                       </button>
                     )}
 
-                    {a.status === 'APPROVED' && (
+                    {['APPROVED','SENT'].includes(a.status) && (
                       <button
                         className="agr-icon-btn"
-                        onClick={() => setSending(a)}
+                        onClick={() => openSharing(a)}
                         title="Send to Lead"
                       >
                         <FiSend />
@@ -419,50 +430,19 @@ export default function Agreements() {
                 the approved agreement with this client.
               </p>
 
-              {/* CONTACT DETAILS */}
-              <div className="agr-send-details">
-
-                <div>
-                  <FiMail />
-
-                  <span>
-                    {sending.email || 'Email not available'}
-                  </span>
-                </div>
-
-                <div>
-                  <FiMessageCircle />
-
-                  <span>
-                    {sending.phone || 'Phone not available'}
-                  </span>
-                </div>
-
+              {shareError && <div role="alert" className="agr-share-error">{shareError}</div>}
+              <div className="agr-delivery-fields">
+                <label>Email address<input type="email" value={sending.deliveryEmail ?? sending.email ?? ''} disabled={sharingBusy || !!confirmChannel} onChange={e=>setSending(v=>({...v,deliveryEmail:e.target.value}))}/></label>
+                <label>WhatsApp number<input type="tel" value={sending.deliveryPhone ?? sending.phone ?? ''} disabled={sharingBusy || !!confirmChannel} placeholder="+91 9876543210" onChange={e=>setSending(v=>({...v,deliveryPhone:e.target.value}))}/></label>
               </div>
-
-              {/* DELIVERY ACTIONS */}
+              <button className="agr-btn-outline" disabled={sharingBusy || !!confirmChannel} onClick={async()=>{setSharingBusy(true);setShareError('');try{await saveContacts();}catch(e){setShareError(e.message);}finally{setSharingBusy(false);}}}>Save delivery contacts</button>
+              <p className="agr-send-description">Download the approved PDF, open WhatsApp or your email composer, attach the file, and send. Confirm only after the message is sent. The approved agreement content is not changed.</p>
+              <button className="agr-btn-outline" disabled={sharingBusy} onClick={downloadApprovedPdf}>Download approved PDF</button>
               <div className="agr-form-actions agr-send-actions">
-
-                <button
-                  className="agr-btn-outline"
-                  onClick={() => share(sending, 'WhatsApp')}
-                  disabled={!sending.phone}
-                >
-                  <FiMessageCircle />
-                  Send via WhatsApp
-                </button>
-
-                <button
-                  className="agr-btn-primary"
-                  onClick={() => share(sending, 'Email')}
-                  disabled={!sending.email}
-                >
-                  <FiMail />
-                  Send via Email
-                </button>
-
+                <button className="agr-btn-outline" onClick={()=>share('WhatsApp')} disabled={sharingBusy || !!confirmChannel}><FiMessageCircle/> Open WhatsApp</button>
+                <button className="agr-btn-primary" onClick={()=>share('Email')} disabled={sharingBusy || !!confirmChannel}><FiMail/> Open Email</button>
               </div>
-
+              {confirmChannel && <div className="agr-delivery-confirm"><p>Have you sent the PDF using {confirmChannel}?</p><button className="agr-btn-primary" disabled={sharingBusy} onClick={confirmSent}>Confirm sent</button><button className="agr-btn-outline" disabled={sharingBusy} onClick={()=>setConfirmChannel('')}>Not yet</button></div>}
             </div>
 
           </div>

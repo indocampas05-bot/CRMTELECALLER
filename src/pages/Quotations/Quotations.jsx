@@ -66,6 +66,10 @@ const StatusPill = ({ status }) => {
 const QuotationFormModal = ({ initial, leads, templates, onClose, onSave }) => {
   const isEdit = !!initial?.id;
   const [leadSearch, setLeadSearch] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [pickedLead, setPickedLead] = useState(null);
+  const [searchingLeads, setSearchingLeads] = useState(false);
+  const [leadSearchError, setLeadSearchError] = useState('');
   const [form, setForm] = useState({
     leadId: initial?.leadId || '', templateId: initial?.templateId || (templates.find(t => !t.serviceType || String(t.serviceType).toLowerCase() === String(initial?.serviceType || 'ERP').toLowerCase())?.id || ''),
     serviceType: initial?.serviceType || 'ERP', clientName: initial?.clientName || '',
@@ -74,9 +78,22 @@ const QuotationFormModal = ({ initial, leads, templates, onClose, onSave }) => {
   });
   const [saving, setSaving] = useState(false); const [error, setError] = useState('');
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  const filteredLeads = useMemo(() => { const q = leadSearch.trim().toLowerCase(); return !q ? leads : leads.filter(l => Object.values(l || {}).some(v => String(v ?? '').toLowerCase().includes(q))); }, [leads, leadSearch]);
-  const selectedLead = leads.find(l => l.leadId === form.leadId);
-  const leadLabel = l => `${l.name || 'Unnamed'} — ${l.mobile || l.phoneNumber || l.phone || 'No mobile'}${l.email ? ` — ${l.email}` : ''}`;
+  const leadLabel = l => `${l.school || l.name || 'Unnamed'} — ${l.mobile || l.phoneNumber || 'No mobile'} · ${l.leadId}`;
+  const candidateLeads = leadSearch.trim() ? searchResults : leads;
+  const selectedLead = [pickedLead, ...searchResults, ...leads].filter(Boolean).find(l => String(l.leadId) === String(form.leadId));
+  useEffect(() => {
+    if (isEdit || !leadSearch.trim()) { setSearchingLeads(false); setLeadSearchError(''); return; }
+    let alive = true;
+    setSearchingLeads(true); setLeadSearchError(''); setSearchResults([]);
+    const timer = setTimeout(async () => {
+      try {
+        const result = await leadService.getLeads(0, 50, leadSearch.trim());
+        if (alive) setSearchResults((Array.isArray(result) ? result : result?.content || []).filter(l=>l.leadId));
+      } catch (e) { if(alive) setLeadSearchError(e.message || 'Lead search failed'); }
+      finally { if(alive) setSearchingLeads(false); }
+    }, 300);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [leadSearch, isEdit]);
   const availableTemplates = useMemo(() => templates.filter(t => !t.serviceType || String(t.serviceType).toLowerCase() === String(form.serviceType).toLowerCase()), [templates, form.serviceType]);
   const selectedTemplate = availableTemplates.find(t => t.id === form.templateId);
   const AUTO_KEYS = new Set(['clientName','organization','email','phone','subject','validTill','notes','leadId','date']);
@@ -100,12 +117,16 @@ const QuotationFormModal = ({ initial, leads, templates, onClose, onSave }) => {
       set('templateId', availableTemplates[0]?.id || '');
     }
   }, [form.serviceType, availableTemplates]);
-  const selectLead = leadId => { const l = leads.find(x => x.leadId === leadId); if (!l) return set('leadId', leadId); setLeadSearch(leadLabel(l)); setForm(f => ({ ...f, leadId, clientName:l.name||'', organization:l.school||l.organization||l.company||l.name||'', email:l.email||'', phone:l.mobile||l.phoneNumber||l.phone||'', address:l.schoolAddress||l.address||l.area||'' })); };
-  const handleLeadSearchChange = value => { setLeadSearch(value); const match = leads.find(l => leadLabel(l) === value || l.leadId === value); if (match) selectLead(match.leadId); };
+  const selectLead = leadId => {
+    const l = [...searchResults, ...leads].find(x => String(x.leadId) === String(leadId));
+    if (!l) { setPickedLead(null); setForm(f=>({...f,leadId:'',clientName:'',organization:'',email:'',phone:'',address:''})); return; }
+    setPickedLead(l);
+    setForm(f => ({ ...f, leadId:String(l.leadId), clientName:l.name||l.school||'', organization:l.school||l.organization||l.company||l.name||'', email:l.email||'', phone:l.mobile||l.phoneNumber||l.phone||'', address:l.schoolAddress||l.address||l.area||'' }));
+  };
   const handleSave = async () => { setError(''); if (!form.leadId) return setError('Please select a client / lead.'); if (!form.templateId) return setError('Please select a quotation template.'); if (!form.subject.trim()) return setError('Subject is required.'); if (!form.clientName.trim()) return setError('Client name is required.'); setSaving(true); try { const payload = { leadId:form.leadId, templateId:form.templateId, serviceType:form.serviceType, clientName:form.clientName, organization:form.organization, email:form.email, phone:form.phone, address:form.address, subject:form.subject, validTill:form.validTill, notes:form.notes, fieldValues:(builtinKind&&doc)?{...form.fieldValues,doc:JSON.stringify(doc)}:form.fieldValues }; const saved=isEdit?await quotationService.update(initial.id,payload):await quotationService.create(payload); onSave(saved,isEdit); } catch(e){ setError(e.message||'Unable to save quotation.'); } finally { setSaving(false); } };
   return <div className="qt-modal-overlay" onClick={onClose}><div className="qt-modal-box qt-modal-box-wide" onClick={e=>e.stopPropagation()}><div className="qt-modal-header"><div className="qt-modal-title">{isEdit?`Edit ${initial.id}`:'New Quotation'}</div><button className="qt-modal-close" onClick={onClose}><FiX /></button></div><div className="qt-modal-body"><div className="qt-form">
     {error&&<div className="qt-client-autofill" style={{borderColor:'#fecaca',background:'#fef2f2'}}><div className="qt-client-autofill-label" style={{color:'#b91c1c'}}><FiAlertCircle size={12}/> {error}</div></div>}
-    <div className="qt-form-section"><div className="qt-form-section-title">Client / Lead</div><div className="qt-form-group"><label>Lead Selection *</label><input list="quotation-leads" placeholder="Click and search by name, mobile or email" value={leadSearch} onChange={e=>handleLeadSearchChange(e.target.value)} disabled={isEdit}/><datalist id="quotation-leads">{filteredLeads.map(l=><option key={l.leadId} value={leadLabel(l)} />)}</datalist></div>{selectedLead&&<div className="qt-client-autofill"><div className="qt-client-autofill-label">Lead selected — details can be edited below before submission</div></div>}<div className="qt-form-row"><div className="qt-form-group"><label>Client Name *</label><input value={form.clientName} onChange={e=>set('clientName',e.target.value)}/></div><div className="qt-form-group"><label>Mobile Number</label><input value={form.phone} onChange={e=>set('phone',e.target.value)}/></div></div><div className="qt-form-row"><div className="qt-form-group"><label>Email Address</label><input type="email" value={form.email} onChange={e=>set('email',e.target.value)}/></div><div className="qt-form-group"><label>Company / Organization</label><input value={form.organization} onChange={e=>set('organization',e.target.value)}/></div></div><div className="qt-form-group"><label>Address</label><textarea value={form.address} onChange={e=>set('address',e.target.value)}/></div></div>
+    <div className="qt-form-section"><div className="qt-form-section-title">Client / Lead</div><div className="qt-form-group"><label>Lead Selection *</label>{isEdit ? <input value={selectedLead ? leadLabel(selectedLead) : (form.clientName || form.leadId)} readOnly/> : <><input placeholder="Search name, school, number or lead ID" value={leadSearch} onChange={e=>setLeadSearch(e.target.value)}/><select value={form.leadId} onChange={e=>selectLead(e.target.value)} disabled={searchingLeads}><option value="">{searchingLeads?'Searching…':'Select a lead'}</option>{selectedLead && !candidateLeads.some(l=>String(l.leadId)===String(selectedLead.leadId)) && <option value={selectedLead.leadId}>{leadLabel(selectedLead)}</option>}{candidateLeads.filter(l=>l.leadId).map(l=><option key={l.leadId} value={l.leadId}>{leadLabel(l)}</option>)}</select>{leadSearchError && <small role="alert">{leadSearchError}</small>}</>}</div>{selectedLead&&<div className="qt-client-autofill"><div className="qt-client-autofill-label">Lead selected — details can be edited below before submission</div></div>}<div className="qt-form-row"><div className="qt-form-group"><label>Client Name *</label><input value={form.clientName} onChange={e=>set('clientName',e.target.value)}/></div><div className="qt-form-group"><label>Mobile Number</label><input value={form.phone} onChange={e=>set('phone',e.target.value)}/></div></div><div className="qt-form-row"><div className="qt-form-group"><label>Email Address</label><input type="email" value={form.email} onChange={e=>set('email',e.target.value)}/></div><div className="qt-form-group"><label>Company / Organization</label><input value={form.organization} onChange={e=>set('organization',e.target.value)}/></div></div><div className="qt-form-group"><label>Address</label><textarea value={form.address} onChange={e=>set('address',e.target.value)}/></div></div>
     <div className="qt-form-section"><div className="qt-form-section-title">Quotation Details</div><div className="qt-form-row"><div className="qt-form-group"><label>Service Type *</label><select value={form.serviceType} onChange={e=>set('serviceType',e.target.value)}><option value="ERP">ERP</option><option value="Digital Marketing">Digital Marketing</option><option value="Online Admission">Online Admission</option></select></div><div className="qt-form-group"><label>Template *</label><select value={availableTemplates.some(t=>t.id===form.templateId) ? form.templateId : ''} onChange={e=>set('templateId',e.target.value)}><option value="">— Select a template —</option>{availableTemplates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></div></div><div className="qt-form-row"><div className="qt-form-group"><label>Subject *</label><input placeholder={`Quotation for ${form.serviceType}`} value={form.subject} onChange={e=>set('subject',e.target.value)}/></div><div className="qt-form-group"><label>Valid Till</label><input type="date" value={form.validTill} onChange={e=>set('validTill',e.target.value)}/></div></div>{!builtinKind&&<div className="qt-form-group"><label>Notes / Service Details</label><textarea placeholder="Scope, inclusions, service details and terms…" value={form.notes} onChange={e=>set('notes',e.target.value)}/></div>}</div>
     {builtinKind&&doc&&<QuotationDocumentEditor kind={builtinKind} doc={doc} setDoc={setDoc} form={form} set={set} quotationNo={initial?.quotationNo}/>}
     {customFields.length>0&&!builtinKind&&<div className="qt-form-section"><div className="qt-form-section-title">Template Fields</div>{customFields.map(f=><div className="qt-form-group" key={f.id}><label>{f.label||f.id}</label><input value={form.fieldValues[f.id]||''} onChange={e=>set('fieldValues',{...form.fieldValues,[f.id]:e.target.value})}/></div>)}</div>}
@@ -205,30 +226,8 @@ const Quotations = () => {
       // Fetch every page instead of assuming that all eligible leads fit in one
       // fixed page. This keeps the quotation lead selector in sync with Leads.
       const fetchAllLeads = async () => {
-        const first = await leadService.getLeads(0, 1000);
-        if (Array.isArray(first)) return first;
-
-        const all = [...(Array.isArray(first?.content) ? first.content : [])];
-        const totalPages = Number(first?.totalPages || 1);
-        if (totalPages <= 1) return all;
-
-        const pages = await Promise.all(
-          Array.from({ length: totalPages - 1 }, (_, index) =>
-            leadService.getLeads(index + 1, 1000)
-          )
-        );
-        pages.forEach(result => {
-          if (Array.isArray(result?.content)) all.push(...result.content);
-        });
-
-        // Avoid duplicate lead entries when the backend returns overlapping data.
-        const seen = new Set();
-        return all.filter(lead => {
-          const key = lead?.leadId || lead?.id;
-          if (!key || seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
+        const page = await leadService.getLeads(0, 50);
+        return (Array.isArray(page) ? page : page?.content || []).filter(l => l.leadId);
       };
 
       const [allLeads, quoteList, templateList] = await Promise.all([

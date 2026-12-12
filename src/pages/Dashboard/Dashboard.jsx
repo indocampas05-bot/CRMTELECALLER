@@ -53,7 +53,7 @@ const Dashboard = ({ onNavigate }) => {
     const timer = setInterval(() => {
       loadDashboard(true);
       loadAttendance();
-    }, 30000);
+    }, 10000);
     return () => clearInterval(timer);
   }, [loadDashboard, loadAttendance]);
 

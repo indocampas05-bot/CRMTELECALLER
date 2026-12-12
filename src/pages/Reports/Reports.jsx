@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -53,32 +53,44 @@ const ReportView = ({ admin = false }) => {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState("");
 
-  const load = async () => {
-    setLoading(true);
+  const reportSeq = useRef(0);
+  const selectedRef = useRef(selectedUsername);
+  selectedRef.current = selectedUsername;
+  const load = async (silent = false) => {
+    const seq = ++reportSeq.current;
+    if (silent !== true) setLoading(true);
     setError("");
     try {
       if (admin) {
         const [overall, rows] = await Promise.all([
-          reportService.getOverallReport(filter),
-          reportService.getTelecallerReports(filter),
+          reportService.getOverallReport(filter), reportService.getTelecallerReports(filter)
         ]);
+        if (seq !== reportSeq.current) return;
         setReport(overall);
         setTelecallers(Array.isArray(rows) ? rows : []);
-        setSelectedUsername("");
-        setSelectedReport(null);
+        const username = selectedRef.current;
+        if (username) {
+          const row = (Array.isArray(rows) ? rows : []).find(r => r.username === username);
+          if (row?.report) setSelectedReport(row.report);
+        }
       } else {
-        setReport(await reportService.getMyReport(filter));
+        const value = await reportService.getMyReport(filter);
+        if (seq === reportSeq.current) setReport(value);
       }
     } catch (e) {
-      setError(e.message || "Unable to load report data.");
+      if (seq === reportSeq.current) setError(e.message || "Unable to load report data.");
     } finally {
-      setLoading(false);
+      if (seq === reportSeq.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, [period, from, to]);
+    let cancelled=false, timer;
+    setReport(null); setSelectedReport(null);
+    const refresh=async()=>{if(!document.hidden)await load(true);if(!cancelled)timer=setTimeout(refresh,10000);};
+    load().finally(()=>{if(!cancelled)timer=setTimeout(refresh,10000);});
+    return ()=>{cancelled=true;clearTimeout(timer);++reportSeq.current;};
+  }, [period, from, to, admin]);
 
   const openTelecaller = async username => {
     if (!username) {

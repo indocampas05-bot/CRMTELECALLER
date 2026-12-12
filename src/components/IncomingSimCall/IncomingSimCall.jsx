@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { localSimCallService as sim } from '../../services/localSimCallService';
 import './IncomingSimCall.css';
 import IncomingDisposition from './IncomingDisposition';
@@ -8,6 +8,7 @@ export default function IncomingSimCall() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
+  const previousCall = useRef(null);
   useEffect(() => {
     let cancelled = false;
     let timer;
@@ -16,13 +17,18 @@ export default function IncomingSimCall() {
         const token = localStorage.getItem("token");
         const data = await sim.activeIncoming();
         if (!cancelled && token === localStorage.getItem("token")) {
-          setCall(data?.requestId ? data : null);
+          const next = data?.requestId ? data : null;
+          if (previousCall.current && !next) {
+            window.dispatchEvent(new CustomEvent('incoming-disposition-saved'));
+          }
+          previousCall.current = next?.requestId || null;
+          setCall(next);
           setStale(false);
         }
       } catch (e) {
         if (!cancelled) setStale(true);
       } finally {
-        if (!cancelled) timer = setTimeout(poll, 1500);
+        if (!cancelled) timer = setTimeout(poll, 1000);
       }
     }
     poll();

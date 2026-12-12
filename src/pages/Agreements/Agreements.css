@@ -1549,3 +1549,6 @@
     width: 100% !important;
   }
 }
+
+
+.agr-delivery-fields{display:grid;gap:12px;margin:16px 0}.agr-delivery-fields label{display:grid;gap:6px;font-size:13px;font-weight:600;color:#334155}.agr-delivery-fields input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box}.agr-share-error{padding:10px;border-radius:8px;background:#fef2f2;color:#991b1b}.agr-delivery-confirm{margin-top:14px;border:1px solid #d1d5db;padding:12px;border-radius:8px}.agr-delivery-confirm button{margin-right:8px}

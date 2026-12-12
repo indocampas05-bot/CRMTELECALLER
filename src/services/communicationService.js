@@ -1,6 +1,7 @@
-const API_BASE =
+const API_BASE = (
   import.meta.env.VITE_API_BASE ||
-  'https://crmbackend-5d2o.onrender.com/api';
+  'https://crmbackend-5d2o.onrender.com/api'
+).replace(/\/+$/, '');
 
 const BASE =
   `${API_BASE}/communications`;
@@ -36,7 +37,7 @@ const request = async (
       }
     );
 
-  if (response.status === 401) {
+  if (response.status === 401 && token && token === getToken()) {
 
     localStorage.removeItem('token');
     localStorage.removeItem('user');
@@ -213,7 +214,7 @@ export const communicationService = {
           }
         );
 
-        if (response.status === 401) {
+        if (response.status === 401 && token && token === getToken()) {
           localStorage.removeItem('token');
           localStorage.removeItem('user');
           window.location.href = '/login';
