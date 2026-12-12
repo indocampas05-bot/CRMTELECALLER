@@ -25,7 +25,7 @@ export default function CallAudioRecorder() {
     try {
       const status=await api.status(item.id,item.token);
       if(status.recordingStatus==='READY'){
-        pending.current=null;update('saved','Recording saved to CRM.');return;
+        pending.current=null;update('saved','Recording saved to CRM — available in Super Admin Call Recordings.');return;
       }
       if(status.recordingStatus==='RECORDING_AUTHORIZED'){
         update('pending','Audio captured. Waiting for the phone to report call end.');return;
@@ -34,7 +34,7 @@ export default function CallAudioRecorder() {
       update('uploading','Uploading call audio…');
       const result=await api.upload(item.id,item.token,item.blob);
       if(result.recordingStatus!=='READY') throw new Error('Server did not confirm saved audio.');
-      pending.current=null;update('saved','Recording saved to CRM.');
+      pending.current=null;update('saved','Recording saved to CRM — available in Super Admin Call Recordings.');
     }catch(e){update('pending',`${e.message} — retry upload before closing this page.`);}
     finally{uploading.current=false;}
   }
@@ -60,6 +60,7 @@ export default function CallAudioRecorder() {
       if(!s.chunks.length || !s.micPeak || !s.remotePeak)
         throw new Error('Both audio channels were not detected. Check Phone Link playback and headset microphone.');
       const blob=encodeCallWav(s.chunks,s.ctx.sampleRate);
+      // The actual WAV sample length is stored separately from phone talk time by the server.
       pending.current={id:s.id,token:s.token,blob};
       update('pending','Audio captured. Saving after call end…');
       await upload();
@@ -137,7 +138,7 @@ export default function CallAudioRecorder() {
         const s=live.current;
         if(s&&(!current||s.id!==current.requestId))void stop('Call ended or changed.');
         else if(s?.node&&!s.stopping)s.node.port.postMessage({control:true,paused:current.status==='ON_HOLD',muted:!!current.muted});
-        if(pending.current&&!current)void upload();
+        if(pending.current)void upload();
       }catch(e){
         if(cancelled)return;
         const hadCall=!!active.current;
