@@ -131,17 +131,19 @@ export default function CallAudioRecorder() {
         if(live.current && live.current.token!==token) { const old=live.current; old.stopping=true; release(old);live.current=null;update('error','Login session changed; recording stopped.'); }
         if(pending.current && pending.current.token!==token)pending.current=null;
         const next=await api.active(token);
-        if(cancelled)return;
+        if(cancelled || token!==recordingToken())return;
         const current=next.requestId&&activeStatuses.has(next.status)?next:null;
         active.current=current;setCall(current);
         const s=live.current;
         if(s&&(!current||s.id!==current.requestId))void stop('Call ended or changed.');
         else if(s?.node&&!s.stopping)s.node.port.postMessage({control:true,paused:current.status==='ON_HOLD',muted:!!current.muted});
         if(pending.current&&!current)void upload();
-      }catch{
+      }catch(e){
         if(cancelled)return;
+        const hadCall=!!active.current;
         active.current=null;setCall(null);
         if(live.current)void stop('Lost call status — recording stopped for privacy.');
+        else if(hadCall)update('error',e.message || 'Could not retrieve your call recording session.');
       }finally{if(!cancelled)timer=setTimeout(poll,1000);}
     }
     poll();

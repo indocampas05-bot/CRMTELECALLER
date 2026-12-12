@@ -1,5 +1,5 @@
 
-const BASE=(import.meta.env.VITE_API_BASE || 'https://crmbackend-5d2o.onrender.com/api').replace(/\/+$/,'');
+const BASE=(import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api').replace(/\/+$/,'');
 export function recordingToken() {
   return localStorage.getItem('token') || localStorage.getItem('accessToken') || localStorage.getItem('jwt') || '';
 }
@@ -7,7 +7,10 @@ async function request(path, token, options={}) {
   if (!token || token!==recordingToken()) throw new Error('Session changed; recording access stopped.');
   const res=await fetch(BASE+path,{...options,cache:'no-store',
     headers:{Authorization:`Bearer ${token}`,'ngrok-skip-browser-warning':'true',Accept:'application/json',...options.headers}});
-  if (!res.ok) throw new Error(`Recording API failed (${res.status})`);
+  if (!res.ok) {
+    const body=await res.json().catch(()=>({}));
+    throw new Error(body.message || body.detail || `Recording API failed (${res.status})`);
+  }
   return res.json();
 }
 const route=(id,action)=>`/call-recordings/${encodeURIComponent(id)}/${action}`;

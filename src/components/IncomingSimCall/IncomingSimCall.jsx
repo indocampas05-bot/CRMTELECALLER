@@ -13,8 +13,9 @@ export default function IncomingSimCall() {
     let timer;
     async function poll() {
       try {
+        const token = localStorage.getItem("token");
         const data = await sim.activeIncoming();
-        if (!cancelled) {
+        if (!cancelled && token === localStorage.getItem("token")) {
           setCall(data?.requestId ? data : null);
           setStale(false);
         }

@@ -53,7 +53,7 @@ export const WebSocketProvider = ({ children }) => {
    *
    * Do NOT use:
    *
-   * https://crmbackend-5d2o.onrender.com/ws
+   * https://stood-rental-vigorous.ngrok-free.dev/ws
    *
    * here.
    *
@@ -63,7 +63,7 @@ export const WebSocketProvider = ({ children }) => {
    *
    * and Vite proxies it to:
    *
-   * https://crmbackend-5d2o.onrender.com/ws
+   * https://stood-rental-vigorous.ngrok-free.dev/ws
    *
    */
 
@@ -348,7 +348,7 @@ export const WebSocketProvider = ({ children }) => {
        *
        * to:
        *
-       * https://crmbackend-5d2o.onrender.com/ws
+       * https://stood-rental-vigorous.ngrok-free.dev/ws
        */
       webSocketFactory: () => {
         console.log(
