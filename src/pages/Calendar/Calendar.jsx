@@ -57,6 +57,8 @@ const Calendar = () => {
   );
 
   const [events, setEvents] = useState([]);
+  const [employeeFilter,setEmployeeFilter]=useState('');
+  const [selectedDay,setSelectedDay]=useState('');
 
   const [loading, setLoading] = useState(true);
 
@@ -101,7 +103,7 @@ const Calendar = () => {
 
   const role = String(
     user?.role || ''
-  ).toUpperCase();
+  ).toUpperCase().replace(/^ROLE_/,'').replace(/[ -]+/g,'_');
 
   const canManageEvents =
     role === 'SUPER_ADMIN' ||
@@ -192,6 +194,7 @@ const Calendar = () => {
 
   useEffect(() => {
     loadEvents();
+    setSelectedDay("");
   }, [year, month]);
 
   // =====================================================
@@ -242,6 +245,7 @@ const Calendar = () => {
     const eventMap = {};
 
     events.forEach((event) => {
+      if (employeeFilter && !(Array.isArray(event.assignedTo) ? event.assignedTo : [event.assignedTo]).includes(employeeFilter)) return;
 
       if (!event?.date) {
         return;
@@ -256,7 +260,7 @@ const Calendar = () => {
 
     return eventMap;
 
-  }, [events]);
+  }, [events, employeeFilter]);
 
   // =====================================================
   // CALENDAR GRID
@@ -313,7 +317,7 @@ const Calendar = () => {
     `${year}-${pad(month + 1)}-${pad(day)}`;
 
   const todayString =
-    new Date().toISOString().slice(0, 10);
+    new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
   // =====================================================
   // NAVIGATION
@@ -545,7 +549,7 @@ const Calendar = () => {
           </div>
 
           <div className="ap-subtitle">
-            Live meetings, follow-ups and holidays
+            Live meetings, demos, follow-ups and holidays
           </div>
 
         </div>
@@ -585,6 +589,10 @@ const Calendar = () => {
 
       )}
 
+      <div className="ap-card" style={{marginBottom:16,display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
+        {canManageEvents && <label>Telecaller <select value={employeeFilter} onChange={e=>setEmployeeFilter(e.target.value)} style={{padding:8,marginLeft:8}}><option value="">All telecallers</option>{telecallers.map(t=><option key={t.username} value={t.username}>{t.fullName || t.username}</option>)}</select></label>}
+        <button className="ap-btn-icon" onClick={loadEvents}>Refresh</button>
+      </div>
       {/* MONTH NAVIGATION */}
 
       <div
@@ -695,6 +703,7 @@ const Calendar = () => {
 
                 <div
                   key={index}
+                  onClick={()=>day&&setSelectedDay(dateString)}
                   className={`
                     cal-cell
                     ${!day ? 'outside' : ''}
@@ -776,7 +785,7 @@ const Calendar = () => {
                             }}
                           >
 
-                            {event.title}
+                            {event.employeeName ? event.employeeName + ' · ' : ''}{event.title}{event.time ? ' · ' + event.time : ''}
 
                           </span>
 
@@ -837,6 +846,15 @@ const Calendar = () => {
         </div>
 
       )}
+
+      {selectedDay && <div className="ap-card" style={{marginTop:16,padding:16}}>
+        <h3>Schedule for {selectedDay}</h3>
+        {(eventsByDate[selectedDay]||[]).length===0 ? <p>No scheduled events.</p> : (eventsByDate[selectedDay]||[]).map(e=><div key={e.id} style={{padding:'10px 0',borderBottom:'1px solid #ddd'}}>
+          <strong>{e.title}</strong>{e.time && <span> · {e.time}</span>}
+          <div>{e.employeeName || (Array.isArray(e.assignedTo)?e.assignedTo.map(u=>telecallers.find(t=>t.username===u)?.fullName||u).join(', '):e.assignedTo)||'Everyone'}</div>
+          {e.link && <button className="ap-btn-icon" onClick={()=>handleEventClick(e)}>Open meeting</button>}
+        </div>)}
+      </div>}
 
       {/* ADD EVENT MODAL */}
 

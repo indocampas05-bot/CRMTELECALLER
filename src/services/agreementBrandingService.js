@@ -5,7 +5,7 @@
 
 const API_BASE =
   import.meta.env.VITE_API_BASE ||
-  'https://crmbackend-5d2o.onrender.com/api';
+  'https://stood-rental-vigorous.ngrok-free.dev/api';
 
 const headers = () => {
   const token = localStorage.getItem('token');

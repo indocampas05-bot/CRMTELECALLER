@@ -1,6 +1,7 @@
 // src/components/Sidebar/Sidebar.jsx
 import React, { useState, useEffect } from 'react';
 import './Sidebar.css';
+import { columns, pageId } from '../../pages/Pipeline/pipelineApi';
 import logo from "../../assets/icons/logo.png";
 import {
   FiGrid,
@@ -30,6 +31,10 @@ import {
   FiClock,
 } from "react-icons/fi";
 
+const leadSubItems = [
+  { icon: <FiUserPlus />, label: "All Leads", id: "leads-all" },
+  ...columns.map(label => ({ icon: <FiFileText />, label, id: pageId(label) })),
+];
 // Settings sub-menu items
 const settingsSubItems = [
   { icon: <FiBriefcase />, label: "Company Profile", id: "settings-profile" },
@@ -40,8 +45,9 @@ const settingsSubItems = [
 ];
 
 const navItems = [
+ 
   { icon: <FiGrid />, label: "Dashboard", id: "dashboard" },
-  { icon: <FiUserPlus />, label: "Leads", id: "leads" },
+  { icon: <FiUserPlus />, label: "Leads", id: "leads", isParent: true, subItems: leadSubItems },
   { icon: <FiPhoneCall />, label: "Call Panel", id: "callpanel" },
  // { icon: <FiUsers />, label: "Clients", id: "clients" },
   { icon: <FiRefreshCw />, label: "Follow Ups", id: "followups" },
@@ -49,8 +55,10 @@ const navItems = [
   { icon: <FiFileText />, label: "Quotations", id: "quotations" },
   { icon: <FiFile />, label: "Agreements", id: "agreements" },
   { icon: <FiCreditCard />, label: "Payment", id: "payment" },
+   { icon: <FiUsers />, label: "My Marketing Executive", id: "fieldteam" },
+  { icon: <FiClipboard />, label: "Task Master", id: "taskmaster" },
   { icon: <FiBarChart2 />, label: "Reports", id: "reports" },
- // { icon: <FiCalendar />, label: "Calendar", id: "calendar" },
+ { icon: <FiCalendar />, label: "Calendar", id: "calendar" },
   //{ icon: <FiClock />, label: "Attendance", id: "attendance" },
   { icon: <FiClipboard />, label: "Leave & Permissions", id: "leavepermissions" },
   { icon: <FiMessageSquare />, label: "Communications", id: "communications" },
@@ -74,7 +82,7 @@ const Sidebar = ({ activePage, onNavigate, collapsed }) => {
   useEffect(() => {
     if (settingsItem) {
       const isSubActive = settingsItem.subItems?.some(sub => activePage === sub.id);
-      const isSettingsPage = activePage === 'settings';
+      const isSettingsPage = (activePage === 'settings' || activePage === 'leads');
       
       // If a sub-item is active or we're on the settings page, expand the settings menu
       if (isSubActive || isSettingsPage) {

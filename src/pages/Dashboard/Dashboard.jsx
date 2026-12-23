@@ -13,6 +13,7 @@ import { dashboardService } from "../../services/dashboardService";
 import { callService } from "../../services/callService";
 import CallPeriodStats from "../../components/PeriodFilter/CallPeriodStats";
 import "./Dashboard.css";
+import WorkTimingSchedule from "../../components/WorkTimingSchedule";
 
 const money = value =>
   new Intl.NumberFormat("en-IN", {
@@ -77,6 +78,7 @@ const Dashboard = ({ onNavigate }) => {
 
   return (
     <div className="role-dashboard">
+      <WorkTimingSchedule />
       <div className="db-header">
         <div>
           <h1 className="db-title">My Dashboard</h1>

@@ -44,7 +44,7 @@ const STATUS_COLORS = {
 };
 
 // Call outcomes the telecaller can choose.
-const CALL_OUTCOMES = ['Interested', 'Not Interested', 'Call Back', 'No Answer', 'No Incoming', 'Not Reachable / Out of Order', 'Not Existing', 'Converted', 'In Progress'];
+const CALL_OUTCOMES = ['Answering', 'Not Answering', 'Demo', 'Quotation', 'Agreement', 'Payment', 'Client', 'Interested', 'Not Interested', 'Call Back', 'No Answer', 'No Incoming', 'Not Reachable / Out of Order', 'Not Existing', 'Converted', 'In Progress'];
 
 const AGENT_STATUSES = {
   'Available': { label: 'Available', bg: '#dcfce7', canCall: true },
@@ -1093,7 +1093,7 @@ const CallPanel = ({ onNavigate, isMobile = false, navigationState = null }) => 
         status: selectedOutcome,
         notes: JSON.stringify(nextRecord),
       };
-      if (selectedFollowUpDate) leadPayload.tcNextRefollowupDate = selectedFollowUpDate;
+      if (selectedFollowUpDate) { leadPayload.tcNextRefollowupDate = selectedFollowUpDate; nextRecord.TC_NEXT_FOLLOWUP_STATUS = "Pending"; leadPayload.notes = JSON.stringify(nextRecord); }
 
       const durationSeconds = Math.max(0, Number(lastCallDuration || elapsed || 0));
       const endedAt = new Date();
@@ -1716,7 +1716,7 @@ const handleDialpadCall = async (rawNumber) => {
         notes: JSON.stringify(nextRecord),
       };
       // Existing Spring LeadRequest accepts this String field and persists it to MongoDB.
-      if (followUpDate) leadPayload.tcNextRefollowupDate = followUpDate;
+      if (followUpDate) { leadPayload.tcNextRefollowupDate = followUpDate; nextRecord.TC_NEXT_FOLLOWUP_STATUS = "Pending"; leadPayload.notes = JSON.stringify(nextRecord); }
 
       const durationSeconds = Math.max(0, Number(lastCallDuration || elapsed || 0));
       const endedAt = new Date();
@@ -1741,10 +1741,8 @@ const handleDialpadCall = async (rawNumber) => {
 
       // Both writes must succeed before showing a success message.
       // Existing backend has separate Lead and Call endpoints (not one transaction).
-      const [leadResponse, callResponse] = await Promise.all([
-        leadService.updateLead(businessLeadId, leadPayload),
-        saveCallRecord(businessLeadId, callData),
-      ]);
+      const leadResponse = await leadService.updateLead(businessLeadId, leadPayload);
+      await saveCallRecord(businessLeadId, callData);
 
       const savedLead = leadResponse?.data || leadResponse || {};
       const updatedLead = {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { leadService } from '../../services/leadService';
+import { pipelineApi } from '../../pages/Pipeline/pipelineApi';
 import { useAuth } from '../../context/AuthContext';
 
 /**
@@ -170,14 +171,11 @@ const FollowUpReminders = ({ onNavigate }) => {
     if (loadingRef.current) return;
     loadingRef.current = true;
     try {
-      const districts = unwrapRows(await leadService.getMyDistricts());
-      const responses = await Promise.all(
-        districts.map((item) => {
-          const d = typeof item === 'string' ? item : (item?.district || item?.name || item?.districtName);
-          return d ? leadService.getMyLeadsByDistrict(d).catch(() => []) : Promise.resolve([]);
-        })
-      );
-      const list = responses.flatMap(unwrapRows).map(mapLeadToReminder).filter(Boolean);
+      const rows=await pipelineApi.followups({});
+      const list=rows.filter(r=>['Pending','Upcoming','Overdue'].includes(r.status)).map(r=>mapLeadToReminder({
+        ...r, school:r.name, assignedTo:r.employee, tcNextRefollowupDate:r.rawFollowupDate||r.date,
+        notes:JSON.stringify({TC_NEXT_FOLLOWUP_NOTE:r.remarks,TC_NEXT_FOLLOWUP_STATUS:'Pending'})
+      })).filter(Boolean);
       itemsRef.current = list;
       const upcoming = list.filter((r) => r.due.getTime() > Date.now()).sort((a, b) => a.due - b.due)[0];
       console.info(`[FollowUpReminders] loaded ${list.length} pending follow-ups` + (upcoming ? `, next: ${upcoming.organization} at ${upcoming.due.toLocaleString()}` : ''));
