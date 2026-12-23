@@ -1,6 +1,6 @@
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\.env =====
-VITE_API_BASE=https://stood-rental-vigorous.ngrok-free.dev/api
-VITE_WS_BASE=ws://stood-rental-vigorous.ngrok-free.dev/ws
+VITE_API_BASE=https://api.indocrm.tech/api
+VITE_WS_BASE=ws://api.indocrm.tech/ws
 
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\.gitignore =====
@@ -8977,7 +8977,7 @@ export const WebSocketProvider = ({ children }) => {
    *
    * Do NOT use:
    *
-   * https://stood-rental-vigorous.ngrok-free.dev/ws
+   * https://api.indocrm.tech/ws
    *
    * here.
    *
@@ -8987,7 +8987,7 @@ export const WebSocketProvider = ({ children }) => {
    *
    * and Vite proxies it to:
    *
-   * https://stood-rental-vigorous.ngrok-free.dev/ws
+   * https://api.indocrm.tech/ws
    *
    */
 
@@ -9272,7 +9272,7 @@ export const WebSocketProvider = ({ children }) => {
        *
        * to:
        *
-       * https://stood-rental-vigorous.ngrok-free.dev/ws
+       * https://api.indocrm.tech/ws
        */
       webSocketFactory: () => {
         console.log(
@@ -21645,7 +21645,7 @@ import FieldLiveMap from './FieldLiveMap';
 import FieldLeavePanel from './FieldLeavePanel';
 import {periodRange} from './period';
 
-const configuredBase=(import.meta.env.VITE_API_BASE||'https://stood-rental-vigorous.ngrok-free.dev/api').trim().replace(/\/+$/,'');
+const configuredBase=(import.meta.env.VITE_API_BASE||'https://api.indocrm.tech/api').trim().replace(/\/+$/,'');
 const BASE=/\/api$/i.test(configuredBase)?configuredBase:configuredBase+'/api';
 const enc=encodeURIComponent;
 const today=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
@@ -27127,7 +27127,7 @@ export function ConversionReport({period,from,to,employee='',admin=false}) {
 }
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\pages\Pipeline\pipelineApi.js =====
-const base=(import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api').replace(/\/$/,'');
+const base=(import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api').replace(/\/$/,'');
 async function request(path,params={},body) {
   const query=new URLSearchParams(Object.entries(params).filter(([,v])=>v!==''&&v!==undefined&&v!==null));
   const token=localStorage.getItem('token');
@@ -29493,7 +29493,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {FiClipboard,FiRefreshCw,FiPlus,FiSearch,FiCalendar,FiClock,FiCheckCircle,FiAlertCircle,FiX,FiChevronLeft,FiChevronRight} from 'react-icons/fi';
 import './TaskMaster.css';
 
-const configured=(import.meta.env.VITE_API_BASE||'https://stood-rental-vigorous.ngrok-free.dev/api').trim().replace(/\/+$/,'');
+const configured=(import.meta.env.VITE_API_BASE||'https://api.indocrm.tech/api').trim().replace(/\/+$/,'');
 const BASE=(/\/api$/i.test(configured)?configured:configured+'/api')+'/task-master';
 const labels={VISIT:'School visit',FOLLOW_UP:'Re-follow-up',PAYMENT_COLLECTION:'Payment collection',PENDING:'Pending',IN_PROGRESS:'In progress',COMPLETED:'Completed',OVERDUE:'Overdue',CANCELLED:'Cancelled'};
 const states=['PENDING','IN_PROGRESS','OVERDUE','COMPLETED','CANCELLED'];
@@ -29645,7 +29645,7 @@ export default Users;
 
 const API_BASE =
   import.meta.env.VITE_API_BASE ||
-  'https://stood-rental-vigorous.ngrok-free.dev/api';
+  'https://api.indocrm.tech/api';
 
 const headers = () => {
   const token = localStorage.getItem('token');
@@ -29669,7 +29669,7 @@ export default agreementBrandingService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\agreementService.js =====
 // src/services/agreementService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const REQUEST_TIMEOUT = 30000;
 
 const auth = (json = true) => {
@@ -29790,7 +29790,7 @@ export default agreementService;
 
 const API_BASE =
   import.meta.env.VITE_API_BASE ||
-  'https://stood-rental-vigorous.ngrok-free.dev/api';
+  'https://api.indocrm.tech/api';
 
 /**
  * Generic API request function with authentication
@@ -30386,7 +30386,7 @@ export default api;
 // handling). Mirrors the same request() pattern already used in
 // callService.js / telecallerService.js so behavior stays consistent
 // across the app.
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 export const request = async (endpoint, options = {}) => {
   const token = getToken();
@@ -30420,7 +30420,7 @@ export default request;
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\attendanceService.js =====
 import { swr } from './cache';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const request = async (endpoint, options={}) => {
   const token=localStorage.getItem('token');
   const headers={'Content-Type':'application/json','ngrok-skip-browser-warning':'true',...(options.headers||{})};
@@ -30444,7 +30444,7 @@ export default attendanceService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\authService.js =====
 // CRM-APP (TELECALLERS)/src/services/authService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 
 const apiCall = async (endpoint, options = {}) => {
@@ -30499,7 +30499,7 @@ export default authService;
 
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\bridgeService.js =====
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 
 const getToken = () => localStorage.getItem('token');
 
@@ -30655,7 +30655,7 @@ export default calendarService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\callService.js =====
 // CRM-APP (TELECALLERS)/src/services/callService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 const request = async (endpoint, options = {}) => {
   const token = getToken();
@@ -30752,7 +30752,7 @@ export function encodeCallWav(chunks, rate) {
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\communicationService.js =====
 const API_BASE = (
   import.meta.env.VITE_API_BASE ||
-  'https://stood-rental-vigorous.ngrok-free.dev/api'
+  'https://api.indocrm.tech/api'
 ).replace(/\/+$/, '');
 
 const BASE =
@@ -31024,7 +31024,7 @@ import { swr } from './cache';
 
 const API_BASE =
   import.meta.env.VITE_API_BASE ||
-  "https://stood-rental-vigorous.ngrok-free.dev/api";
+  "https://api.indocrm.tech/api";
 
 async function request(path) {
   const token = localStorage.getItem("token");
@@ -31094,7 +31094,7 @@ export default demoService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\exotelCallService.js =====
 // FILE: src/services/exotelCallService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 
 function authHeaders(extra = {}) {
   const token = localStorage.getItem('token');
@@ -31124,7 +31124,7 @@ export const exotelCallService = {
 export default exotelCallService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\invoiceAssetService.js =====
-const API_BASE=import.meta.env.VITE_API_BASE||'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE=import.meta.env.VITE_API_BASE||'https://api.indocrm.tech/api';
 const headers=()=>{const t=localStorage.getItem('token');return {'ngrok-skip-browser-warning':'true',...(t?{Authorization:`Bearer ${t}`}:{})}};
 const handle=async r=>{if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.message||'Request failed')}return r};
 const upload=async(path,file)=>{const fd=new FormData();fd.append('file',file);const r=await fetch(`${API_BASE}${path}`,{method:'POST',headers:headers(),body:fd});return (await handle(r)).json()};
@@ -31136,7 +31136,7 @@ export default { uploadLogo:file=>upload('/payments/admin/invoice-assets/logo',f
 
 const API_BASE =
   import.meta.env.VITE_API_BASE ||
-  'https://stood-rental-vigorous.ngrok-free.dev/api';
+  'https://api.indocrm.tech/api';
 
 const getToken = () => localStorage.getItem('token');
 
@@ -31511,7 +31511,7 @@ export default leadService;
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\leavePermissionService.js =====
 const API_BASE =
   import.meta.env.VITE_API_BASE ||
-  'https://stood-rental-vigorous.ngrok-free.dev/api';
+  'https://api.indocrm.tech/api';
 const request = async (endpoint, options = {}) => {
   const token = localStorage.getItem('token');
   const headers = {
@@ -31596,7 +31596,7 @@ export default leavePermissionService;
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\localSimCallService.js =====
 const API_BASE = (
   import.meta.env.VITE_API_BASE ||
-  'https://stood-rental-vigorous.ngrok-free.dev/api'
+  'https://api.indocrm.tech/api'
 ).replace(/\/+$/, '');
 
 function getAuthToken() {
@@ -31888,7 +31888,7 @@ export default {
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\paymentAdminService.js =====
 // src/services/paymentAdminService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 const authHeaders = (extra = {}) => {
   const token = getToken();
@@ -31953,7 +31953,7 @@ export default paymentAdminService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\paymentService.js =====
 // src/services/paymentService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 const authHeaders = (extra = {}) => {
   const token = getToken();
@@ -32020,7 +32020,7 @@ export const paymentService = {
 export default paymentService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\quotationService.js =====
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 const authHeaders = (extra = {}) => {
   const token = getToken();
@@ -32075,7 +32075,7 @@ export default quotationService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\recordingApi.js =====
 
-const BASE=(import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api').replace(/\/+$/,'');
+const BASE=(import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api').replace(/\/+$/,'');
 export function recordingToken() {
   return localStorage.getItem('token') || localStorage.getItem('accessToken') || localStorage.getItem('jwt') || '';
 }
@@ -32145,7 +32145,7 @@ export const reportService = {
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\telecallerService.js =====
 // CRM-APP (TELECALLERS)/src/services/telecallerService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 const request = async (endpoint, options = {}) => {
   const token = getToken();
@@ -32205,7 +32205,7 @@ export default telecallerService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\templateService.js =====
 // src/services/templateService.js
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 const getToken = () => localStorage.getItem('token');
 const authHeaders = (extra = {}) => {
   const token = getToken();
@@ -32290,7 +32290,7 @@ export default templateService;
 
 ===== C:\IndoCampas\CRM Main(Updated)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app(telecallers)\crm-app\src\services\workTimingService.js =====
 // Shared schedule API. Never report a save until the server confirms persisted settings.
-const raw = (import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api').trim().replace(/\/+$/, '');
+const raw = (import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api').trim().replace(/\/+$/, '');
 const API = /\/api$/i.test(raw) ? raw : raw + '/api';
 
 async function request(path, { method = 'GET', body, signal } = {}) {

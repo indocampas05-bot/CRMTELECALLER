@@ -1,5 +1,5 @@
 // Shared schedule API. Never report a save until the server confirms persisted settings.
-const raw = (import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api').trim().replace(/\/+$/, '');
+const raw = (import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api').trim().replace(/\/+$/, '');
 const API = /\/api$/i.test(raw) ? raw : raw + '/api';
 
 async function request(path, { method = 'GET', body, signal } = {}) {

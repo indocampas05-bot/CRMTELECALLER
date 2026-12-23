@@ -6,7 +6,7 @@ import FieldLiveMap from './FieldLiveMap';
 import FieldLeavePanel from './FieldLeavePanel';
 import {periodRange} from './period';
 
-const configuredBase=(import.meta.env.VITE_API_BASE||'https://stood-rental-vigorous.ngrok-free.dev/api').trim().replace(/\/+$/,'');
+const configuredBase=(import.meta.env.VITE_API_BASE||'https://api.indocrm.tech/api').trim().replace(/\/+$/,'');
 const BASE=/\/api$/i.test(configuredBase)?configuredBase:configuredBase+'/api';
 const enc=encodeURIComponent;
 const today=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);

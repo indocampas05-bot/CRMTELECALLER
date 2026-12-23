@@ -1,4 +1,4 @@
-const base=(import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api').replace(/\/$/,'');
+const base=(import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api').replace(/\/$/,'');
 async function request(path,params={},body) {
   const query=new URLSearchParams(Object.entries(params).filter(([,v])=>v!==''&&v!==undefined&&v!==null));
   const token=localStorage.getItem('token');

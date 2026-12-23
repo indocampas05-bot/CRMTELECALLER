@@ -2,7 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {FiClipboard,FiRefreshCw,FiPlus,FiSearch,FiCalendar,FiClock,FiCheckCircle,FiAlertCircle,FiX,FiChevronLeft,FiChevronRight} from 'react-icons/fi';
 import './TaskMaster.css';
 
-const configured=(import.meta.env.VITE_API_BASE||'https://stood-rental-vigorous.ngrok-free.dev/api').trim().replace(/\/+$/,'');
+const configured=(import.meta.env.VITE_API_BASE||'https://api.indocrm.tech/api').trim().replace(/\/+$/,'');
 const BASE=(/\/api$/i.test(configured)?configured:configured+'/api')+'/task-master';
 const labels={VISIT:'School visit',FOLLOW_UP:'Re-follow-up',PAYMENT_COLLECTION:'Payment collection',PENDING:'Pending',IN_PROGRESS:'In progress',COMPLETED:'Completed',OVERDUE:'Overdue',CANCELLED:'Cancelled'};
 const states=['PENDING','IN_PROGRESS','OVERDUE','COMPLETED','CANCELLED'];

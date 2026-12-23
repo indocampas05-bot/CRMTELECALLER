@@ -53,7 +53,7 @@ export const WebSocketProvider = ({ children }) => {
    *
    * Do NOT use:
    *
-   * https://stood-rental-vigorous.ngrok-free.dev/ws
+   * https://api.indocrm.tech/ws
    *
    * here.
    *
@@ -63,7 +63,7 @@ export const WebSocketProvider = ({ children }) => {
    *
    * and Vite proxies it to:
    *
-   * https://stood-rental-vigorous.ngrok-free.dev/ws
+   * https://api.indocrm.tech/ws
    *
    */
 
@@ -348,7 +348,7 @@ export const WebSocketProvider = ({ children }) => {
        *
        * to:
        *
-       * https://stood-rental-vigorous.ngrok-free.dev/ws
+       * https://api.indocrm.tech/ws
        */
       webSocketFactory: () => {
         console.log(

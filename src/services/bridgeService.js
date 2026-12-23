@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://stood-rental-vigorous.ngrok-free.dev/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://api.indocrm.tech/api';
 
 const getToken = () => localStorage.getItem('token');
 
