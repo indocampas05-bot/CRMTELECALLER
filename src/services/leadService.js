@@ -20,6 +20,7 @@ const apiCall = async (endpoint, options = {}) => {
   }
 
   const response = await fetch(`${API_BASE}${endpoint}`, {
+    cache: 'no-store',
     ...options,
     headers,
     // removed credentials: 'include' - your backend uses
@@ -240,6 +241,15 @@ export const leadService = {
     });
   },
  
+
+  // Add a named contact to the same school; never replace the imported row.
+  addNamedContact: (id, name, number) => apiCall(
+    `/leads/${encodeURIComponent(id)}/contacts`,
+    { method: 'POST', body: JSON.stringify({ name, number }) }
+  ).then(result => {
+    window.dispatchEvent(new Event('crm-lead-changed'));
+    return result;
+  }),
 
   // Replace the phone-number set for an existing lead (same lead ID).
   updatePhoneNumbers: (id, phoneNumbers) => apiCall(

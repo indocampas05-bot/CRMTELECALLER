@@ -3472,3 +3472,33 @@
 
 .crm-incoming-live{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;padding:12px;border-radius:9px;margin-bottom:12px;font-size:13px}
 .crm-incoming-live strong{font-size:14px}.crm-incoming-time{font-weight:700;font-variant-numeric:tabular-nums}
+
+/* Named contacts and disposition note: kept inside the selected school card. */
+.ref-call-panel .ref-contact-card{margin:0 10px 10px;padding:10px 12px;border:1px solid #e6d9d9;border-radius:9px;background:#fffafa}
+.ref-call-panel .ref-contact-head{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#512023;font-size:13px}
+.ref-call-panel .ref-contact-head button,.ref-call-panel .ref-contact-form button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid #7b1113;background:#fff;color:#7b1113;border-radius:7px;min-height:34px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer}
+.ref-call-panel .ref-contact-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}
+.ref-call-panel .ref-contact-form small{grid-column:1/-1;overflow-wrap:anywhere;color:#64748b}
+.ref-call-panel .ref-contact-form label{display:flex;flex-direction:column;gap:4px;color:#475569;font-size:12px;font-weight:600}
+.ref-call-panel .ref-contact-form input{width:100%;box-sizing:border-box;padding:9px 8px;border:1px solid #d6dce5;border-radius:7px;font-size:13px;background:#fff}
+.ref-call-panel .ref-contact-form button{grid-column:1/-1;background:#7b1113;color:white}
+.ref-call-panel .ref-contact-form button:disabled{opacity:.55;cursor:not-allowed}
+.ref-call-panel .ref-disposition-draft{background:#f7fafc;border:1px solid #dbe5ee;border-radius:8px;padding:10px;margin:0 0 10px;color:#334155;font-size:12px}
+.ref-call-panel .ref-disposition-draft p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto;margin:6px 0}
+.ref-call-panel .ref-disposition-draft button{border:0;background:transparent;color:#761418;cursor:pointer;padding:0;font-weight:700}
+.ref-call-panel .ref-up-item p{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px){.ref-call-panel .ref-contact-form{grid-template-columns:1fr}.ref-call-panel .ref-contact-head button,.ref-call-panel .ref-contact-form button{min-height:44px}}
+
+.ref-recovered-call {
+  display: grid; gap: 8px; margin: 0 0 12px; padding: 12px;
+  border: 1px solid #f0b8a3; background: #fff5ed; border-radius: 10px; color: #7f2918;
+}
+.ref-recovered-call p { margin: 0; font-size: 12px; }
+.ref-recovered-call button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; color: #fff; background: #b42318; padding: 10px; border-radius: 8px; cursor: pointer;
+}
+.ref-recovered-call button:disabled { opacity: .55; cursor: not-allowed; }
+
+.ref-outage-link { border:0; background:none; color:#9a3412; text-align:left; font-size:12px; padding:6px 0; cursor:pointer; text-decoration:underline; }
+.ref-outage-link:disabled { opacity:.55; cursor:not-allowed; }

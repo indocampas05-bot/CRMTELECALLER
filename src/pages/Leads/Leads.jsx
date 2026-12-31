@@ -14,7 +14,7 @@ const STATUS_STYLE = {
   Converted: { bg: '#d1fae5', color: '#065f46' },
   'No Response': { bg: '#e0e7ff', color: '#4338ca' },
 };
-const STATUSES = ['All Status', 'New', 'Contacted', 'Interested', 'Not Interested', 'Follow-up', 'Converted', 'No Response', 'No Answer', 'No Incoming', 'Not Reachable / Out of Order', 'Not Existing'];
+const STATUSES = ['All Status', 'New', 'Contacted', 'Interested', 'Not Interested', 'Follow-up', 'Converted', 'No Response', 'No Answer', 'No Incoming', 'Not Reachable / Out of Order', 'Not Existing', 'Answering', 'Not Answering', 'Client', 'Convey to Management', 'Already Software Using', 'No Need', 'Answering but Not Responded'];
 
 const fmt = value => {
   if (value === null || value === undefined || value === '') return '—';
@@ -81,6 +81,7 @@ const getLeadRecord = lead => {
 
 // Read one table cell. UP columns match by number, so "UP1", "up1" and "UP 1" are the same column.
 const getCellValue = (record, column) => {
+  if (Object.prototype.hasOwnProperty.call(record, column)) return record[column];
   const n = upNumber(column);
   if (n === null) return record[column];
   const key = Object.keys(record).find(k => upNumber(k) === n);
@@ -98,6 +99,9 @@ const LeadDetails = ({ lead, onClose, onCall }) => {
     Name: lead.name,
     Mobile: lead.mobile,
     'Phone Number': lead.phoneNumber,
+    'Additional contacts': (lead.namedContacts || []).map(c => `${c.contactPerson} — ${c.number}`).join(' · '),
+    'Call outcome': lead.callOutcome,
+    'Sales stage': lead.salesStage,
     Email: lead.email,
     District: lead.district,
     Area: lead.area,
@@ -198,9 +202,11 @@ const Leads = ({ onNavigate }) => {
     if (!selectedDistrict) return undefined;
     const refresh = () => { if (document.visibilityState === 'visible') loadLeads(selectedDistrict, true); };
     window.addEventListener('focus', refresh);
+    window.addEventListener('crm-lead-changed', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('crm-lead-changed', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [selectedDistrict, loadLeads]);
@@ -211,36 +217,44 @@ const Leads = ({ onNavigate }) => {
       const record = getLeadRecord(lead);
       const allValues = [...Object.values(record), ...Object.values(lead || {})];
       const matchesSearch = !q || allValues.some(value => fmt(value).toLowerCase().includes(q));
-      const matchesStatus = statusF === 'All Status' || lead.status === statusF;
+      const matchesStatus = statusF === 'All Status' || lead.status === statusF || lead.salesStage === statusF || lead.callOutcome === statusF;
       return matchesSearch && matchesStatus;
     });
   }, [leads, search, statusF]);
 
   useEffect(() => { setPage(1); }, [search, statusF, rowsPerPage]);
 
-  // Same dynamic-column algorithm as Superadmin DistrictView (stored Excel keys, first-seen order).
-  // UP columns are merged by number (UP1, UP2 … UPn) and kept together, in order, where the
-  // first UP column sits - so every update saved from the Call Panel gets its own column.
+  // Keep the latest uploaded schema for each district in its original order.
+  // A new CRM update column is appended at the end, never reshuffling Excel headers.
   const columns = useMemo(() => {
-    const seen = new Set();
-    const base = [];          // real Excel columns uploaded by Super Admin (first-seen order)
-    const noteCols = [];      // columns created by the Call Panel (Legacy Note, TC_NEXT_FOLLOWUP_NOTE, ...)
-    const upNumbers = new Set();
-    // Columns the telecaller's saves create - these must always sit at the END of the table.
-    const isUpdateColumn = name => /^(legacy\s*note|tc[_\s-]*next[_\s-]*followup[_\s-]*note|tc[_\s-]*next[_\s-]*refollowup[_\s-]*note)$/i.test(name);
-    leads.forEach(lead => Object.keys(getLeadRecord(lead)).forEach(key => {
-      const column = String(key ?? '').trim();
-      if (!column) return;
-      const n = upNumber(column);
-      if (n !== null) { upNumbers.add(n); return; }
-      const normalized = column.toLowerCase();
-      if (seen.has(normalized)) return;
-      seen.add(normalized);
-      (isUpdateColumn(column) ? noteCols : base).push(column);
-    }));
-    const upColumns = [...upNumbers].sort((a, b) => a - b).map(n => `UP${n}`);
-    // Excel columns first -> then call notes -> then UP1, UP2, ... (latest update last)
-    return [...base, ...noteCols, ...upColumns];
+    const base = [], seen = new Set(), knownUpdates = new Set();
+    const byDistrict = new Map();
+    const newest = [...leads].sort((a,b) =>
+      new Date(b.excelBatchAt||b.createdAt||0)-new Date(a.excelBatchAt||a.createdAt||0)
+      || String(b.uploadBatch||'').localeCompare(String(a.uploadBatch||'')));
+    for (const lead of newest) {
+      const district = String(lead.district || '').toLowerCase();
+      const schema = lead.excelColumns;
+      if (Array.isArray(schema) && schema.length && !byDistrict.has(district)) byDistrict.set(district,schema);
+    }
+    const add = key => {
+      const label = String(key).trim(), n = upNumber(label);
+      if (!label || seen.has(label.toLowerCase())) return;
+      seen.add(label.toLowerCase()); if(n !== null) knownUpdates.add(n);
+      base.push(label);
+    };
+    for (const schema of byDistrict.values()) schema.forEach(add);
+    for (const lead of leads) {
+      if (byDistrict.has(String(lead.district || '').toLowerCase())) continue;
+      const original = lead.excelData && Object.keys(lead.excelData).length ? lead.excelData : getLeadRecord(lead);
+      Object.keys(original).forEach(add);
+    }
+    const extra = new Set();
+    for (const lead of leads) for (const key of Object.keys(getLeadRecord(lead))) {
+      const n = upNumber(key);
+      if (n !== null && !knownUpdates.has(n)) extra.add(n);
+    }
+    return [...base, ...[...extra].sort((a,b)=>a-b).map(n=>`UP${n}`)];
   }, [leads]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
@@ -250,7 +264,7 @@ const Leads = ({ onNavigate }) => {
     interested: leads.filter(l => l.status === 'Interested').length,
     followup: leads.filter(l => l.status === 'Follow-up').length,
     converted: leads.filter(l => l.status === 'Converted').length,
-    notInterested: leads.filter(l => l.status === 'Not Interested').length,
+    notInterested: leads.filter(l => l.salesStage === 'Not Interested' || ['Not Interested','No Need'].includes(l.status)).length,
     pending: leads.filter(l => l.status === 'New' || l.status === 'Contacted').length,
   }), [leads]);
 
@@ -282,7 +296,7 @@ const Leads = ({ onNavigate }) => {
       <div className="leads-main">
         <div className="filter-bar"><div className="search-wrap"><FaSearch className="search-ico" /><input className="filter-search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search complete lead data..." /></div><select className="filter-select" value={statusF} onChange={e => setStatusF(e.target.value)}>{STATUSES.map(status => <option key={status}>{status}</option>)}</select><button className="btn-reset" onClick={() => { setSearch(''); setStatusF('All Status'); }}>Reset</button></div>
         <div className="table-toolbar"><div className="total-count">Showing <strong>{filtered.length.toLocaleString()}</strong> of <strong>{leads.length.toLocaleString()}</strong> leads</div><div className="toolbar-right"><span className="table-note">Excel columns match Superadmin</span></div></div>
-        <div className="table-wrap">{loading ? <div className="lead-loading">Loading leads…</div> : <table className="leads-table" style={{ minWidth: Math.max(900, (columns.length + 2) * 150) }}><thead><tr><th className="select-col"><input type="checkbox" aria-label="Select visible leads" checked={paginated.length > 0 && paginated.every(lead => selected.includes(lead.id || lead.leadId))} onChange={toggleAll} /></th>{columns.map(column => <th key={column}>{column}</th>)}<th className="actions-col">Actions</th></tr></thead><tbody>{paginated.length === 0 ? <tr><td colSpan={columns.length + 2} className="empty-row">No leads found.</td></tr> : paginated.map(lead => { const record = getLeadRecord(lead); const id = lead.id || lead.leadId; return <tr key={id}><td className="select-col"><input type="checkbox" aria-label={`Select lead ${id}`} checked={selected.includes(id)} onChange={() => toggleSelect(id)} /></td>{columns.map(column => { const cell = getCellValue(record, column); return <td className="dyn-cell" key={column} title={fmt(cell)} style={{ whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', wordBreak: 'break-word', overflowWrap: 'anywhere', minWidth: 160, maxWidth: 360, verticalAlign: 'top', lineHeight: 1.5 }}>{fmt(cell)}</td>; })}<td><div className="action-group"><button className="act-btn" title="View complete lead" onClick={() => setViewLead(lead)}><FaEye /></button><button className="act-btn" title="Call" onClick={() => handleCall(lead)}><FaPhone /></button></div></td></tr>; })}</tbody></table>}</div>
+        <div className="table-wrap">{loading ? <div className="lead-loading">Loading leads…</div> : <table className="leads-table" style={{ minWidth: Math.max(900, (columns.length + 4) * 150) }}><thead><tr><th className="select-col"><input type="checkbox" aria-label="Select visible leads" checked={paginated.length > 0 && paginated.every(lead => selected.includes(lead.id || lead.leadId))} onChange={toggleAll} /></th>{columns.map(column => <th key={column}>{column}</th>)}<th>CRM additional contacts</th><th>Call outcome / stage</th><th className="actions-col">Actions</th></tr></thead><tbody>{paginated.length === 0 ? <tr><td colSpan={columns.length + 4} className="empty-row">No leads found.</td></tr> : paginated.map(lead => { const record = getLeadRecord(lead); const id = lead.id || lead.leadId; return <tr key={id}><td className="select-col"><input type="checkbox" aria-label={`Select lead ${id}`} checked={selected.includes(id)} onChange={() => toggleSelect(id)} /></td>{columns.map(column => { const cell = getCellValue(record, column); return <td className="dyn-cell" key={column} title={fmt(cell)} style={{ whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', wordBreak: 'break-word', overflowWrap: 'anywhere', minWidth: 160, maxWidth: 360, verticalAlign: 'top', lineHeight: 1.5 }}>{fmt(cell)}</td>; })}<td>{(lead.namedContacts || []).map(c => <div key={c.id || c.number}><strong>{c.contactPerson}</strong><br/>{c.number}</div>)}{!lead.namedContacts?.length && '—'}</td><td>{[lead.callOutcome, lead.salesStage || lead.status].filter(Boolean).join(' / ') || '—'}</td><td><div className="action-group"><button className="act-btn" title="View complete lead" onClick={() => setViewLead(lead)}><FaEye /></button><button className="act-btn" title="Call" onClick={() => handleCall(lead)}><FaPhone /></button></div></td></tr>; })}</tbody></table>}</div>
         {!loading && <div className="pagination-bar"><div className="rows-select">Rows per page: <select value={rowsPerPage} onChange={e => setRowsPerPage(Number(e.target.value))}><option value="10">10</option><option value="25">25</option><option value="50">50</option></select></div><div className="pagination-controls"><button className="page-btn" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>‹</button><span>Page {page} of {totalPages}</span><button className="page-btn" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>›</button></div></div>}
       </div>
       {!loading && filtered.length > 0 && <div className="lead-data-note">Showing every Excel column uploaded by the Super Admin for this district; use View for the complete record or Call to start a call.</div>}

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { INCOMING_OUTCOMES as outcomes } from '../../services/callOutcomes';
 import { localSimCallService as sim } from '../../services/localSimCallService';
 
-const outcomes = ['Interested','Not Interested','Call Back','General Enquiry','Existing Customer','Wrong Number','Personal / Other','Missed','Rejected'];
+
 const fmt = s => `${Math.floor((Number(s)||0)/60)}:${String((Number(s)||0)%60).padStart(2,'0')}`;
 
 function Form({ call, count, onSaved, onLater }) {
@@ -34,7 +36,7 @@ function Form({ call, count, onSaved, onLater }) {
   return <div className="incoming-disposition-backdrop">
     <section className="incoming-disposition" role="dialog" aria-modal="true" aria-labelledby="incoming-disposition-title">
       <div className="incoming-disposition-head"><h2 id="incoming-disposition-title">Incoming call — save details</h2><span>{count} pending</span></div>
-      <div className="incoming-summary"><b>{call.leadMobile || 'Unknown number'}</b><span>Talk time: {fmt(call.duration)}</span><span>Status: {call.status?.replaceAll('_',' ')}</span></div>
+      <div className="incoming-summary"><b>{call.leadMobile || 'Unknown number'}</b><span>Talk time: {fmt(call.duration)}</span><span>Status: {call.status?.replaceAll('_',' ')}</span><span>Ended: {call.endedAt ? new Date(call.endedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) + ' IST' : '—'}</span></div>
       <small>{options.length === 1 ? 'Matching CRM lead found. Verify the caller details.' : options.length > 1 ? 'Multiple matching leads. Choose the correct one.' : 'No matching lead in your assigned districts. Enter caller details.'}</small>
       <form onSubmit={save}>
         {options.length > 0 && <label>Match existing lead<select value={leadId} onChange={e=>choose(e.target.value)}><option value="">No link / unknown caller</option>{options.map(l=><option key={l.leadId} value={l.leadId}>{l.school || l.name || l.leadId} — {l.district}</option>)}</select></label>}
@@ -55,16 +57,20 @@ export default function IncomingDisposition({ active }) {
   const [error,setError] = useState('');
   const [savedIds,setSavedIds] = useState([]);
   useEffect(()=>{
-    let stopped=false, timer;
+    let stopped=false, timer, inFlight=false;
     async function poll(){
+      if (inFlight || stopped) return;
+      inFlight=true;
       try {
         const rows=await sim.pendingIncoming();
         if(!stopped) { setPending(Array.isArray(rows)?rows:[]); setError(''); }
       } catch(e) { if(!stopped) setError(e.message||'Unable to load incoming calls'); }
-      finally { if(!stopped) timer=setTimeout(poll,1800); }
+      finally { inFlight=false; if(!stopped) timer=setTimeout(poll,1800); }
     }
+    const onEnd = () => { clearTimeout(timer); poll(); };
     poll();
-    return ()=>{stopped=true;clearTimeout(timer);};
+    window.addEventListener('incoming-call-ended',onEnd);
+    return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('incoming-call-ended',onEnd);};
   },[]);
   const historyOpen=history!==null;
   useEffect(()=>{
@@ -90,6 +96,7 @@ export default function IncomingDisposition({ active }) {
     setPending([]);
     setHistory(null);setLater(false);
     window.dispatchEvent(new Event('incoming-disposition-saved'));
+    window.dispatchEvent(new Event('crm-lead-changed'));
   }
   return <>
     {!active && <div className="incoming-history-launch">
@@ -97,11 +104,11 @@ export default function IncomingDisposition({ active }) {
       <button onClick={openHistory}>Incoming call history</button>
       {error && <small role="alert">{error}</small>}
     </div>}
-    {call && !later && <div hidden={active}><Form key={call.requestId} call={call} count={visible.length} onSaved={saved} onLater={()=>setLater(true)}/></div>}
+    {call && !later && createPortal(<div hidden={active}><Form key={call.requestId} call={call} count={visible.length} onSaved={saved} onLater={()=>setLater(true)}/></div>,document.body)}
     {history && !active && (!call || later) && <div className="incoming-disposition-backdrop"><section className="incoming-disposition incoming-history" role="dialog" aria-modal="true" aria-label="Incoming call history">
       <div className="incoming-disposition-head"><h2>Incoming call history</h2><button onClick={()=>setHistory(null)}>Close</button></div>
       {history.length===0 && <p>No incoming calls saved yet.</p>}
-      {history.map(c=><article key={c.requestId}><b>{c.leadName || c.contactPerson || 'Unknown caller'}</b><span>{c.leadMobile || 'Unknown number'}</span><span>{c.endedAt ? new Date(c.endedAt).toLocaleString('en-IN') : '—'} · {fmt(c.duration)} · {c.status}</span><span>{c.outcome || 'Details pending'}</span>{c.notes && <p>{c.notes}</p>}</article>)}
+      {history.map(c=><article key={c.requestId}><b>{c.leadName || c.contactPerson || 'Unknown caller'}</b><span>{c.leadMobile || 'Unknown number'}</span><span>{c.endedAt ? new Date(c.endedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) : '—'} · {fmt(c.duration)} · {c.status}</span><span>{c.outcome || 'Details pending'}</span>{c.notes && <p>{c.notes}</p>}</article>)}
     </section></div>}
   </>;
 }

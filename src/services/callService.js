@@ -10,6 +10,7 @@ const request = async (endpoint, options = {}) => {
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const response = await fetch(`${API_BASE}${endpoint}`, {
+    cache: "no-store",
     ...options,
     headers,
   });

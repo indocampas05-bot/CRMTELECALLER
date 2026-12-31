@@ -7,6 +7,7 @@ const API_BASE =
 async function request(path) {
   const token = localStorage.getItem("token");
   const response = await fetch(`${API_BASE}${path}`, {
+    cache: "no-store",
     headers: {
       Accept: "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

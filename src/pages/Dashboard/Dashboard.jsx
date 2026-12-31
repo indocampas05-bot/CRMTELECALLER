@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ResponsiveContainer, LineChart, Line, BarChart, Bar,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend
@@ -19,7 +19,8 @@ const money = value =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(Number(value || 0));
 
 const fetchMyCallStats = (filter) => callService.getStats(filter);
@@ -30,15 +31,19 @@ const Dashboard = ({ onNavigate }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const inFlight = useRef(false);
 
   const loadDashboard = useCallback(async (silent = false) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     if (!silent) setLoading(true);
-    setError("");
     try {
       setData(await dashboardService.getDashboard());
+      setError("");
     } catch (e) {
       setError(e.message || "Unable to load dashboard data.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }
@@ -52,9 +57,8 @@ const Dashboard = ({ onNavigate }) => {
     loadDashboard();
     loadAttendance();
     const timer = setInterval(() => {
-      loadDashboard(true);
-      loadAttendance();
-    }, 10000);
+      if (!document.hidden) { loadDashboard(true); loadAttendance(); }
+    }, 5000);
     return () => clearInterval(timer);
   }, [loadDashboard, loadAttendance]);
 
@@ -76,6 +80,8 @@ const Dashboard = ({ onNavigate }) => {
     return <div className="role-dashboard db-loading">Loading your live dashboard...</div>;
   }
 
+  if (!data && error) return <div className="db-error">{error} <button onClick={() => loadDashboard()}>Retry</button></div>;
+
   return (
     <div className="role-dashboard">
       <WorkTimingSchedule />
@@ -83,7 +89,7 @@ const Dashboard = ({ onNavigate }) => {
         <div>
           <h1 className="db-title">My Dashboard</h1>
           <p className="db-subtitle">Your assigned leads, calls, follow-ups, payments, quotations, agreements, and activity.</p>
-          <div className="db-live"><span className="db-live-dot" />Your dashboard refreshes automatically every 30 seconds</div>
+          <div className="db-live"><span className="db-live-dot" />{error ? "Refresh failed — last confirmed values" : data?.asOf ? "Last updated: " + new Date(data.asOf).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"}) + " IST · refresh every 5s" : "Refreshes every 5 seconds"}</div>
         </div>
         <div className="db-actions">
           <button className="db-btn db-btn-primary" onClick={() => onNavigate?.("callpanel")}><FiPhoneCall /> Call Panel</button>

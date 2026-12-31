@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './LeavePermissions.css';
 import { createPortal } from 'react-dom';
-import { FiCalendar, FiClock, FiCheckCircle, FiXCircle, FiSend, FiPaperclip, FiTrash2, FiUser, FiBriefcase, FiBell, FiX } from 'react-icons/fi';
+import { FiCalendar, FiClock, FiCheckCircle, FiXCircle, FiSend, FiPaperclip, FiTrash2, FiUser, FiBriefcase, FiBell, FiX, FiRefreshCw, FiList } from 'react-icons/fi';
 import leavePermissionService from '../../services/leavePermissionService';
 
 const initialLeave = { leaveType: 'annual', fromDate: '', toDate: '', reason: '', attachment: null, days: 0 };
@@ -20,6 +20,7 @@ const LeavePermissions = () => {
   const [notificationType, setNotificationType] = useState('success');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [requestFilter, setRequestFilter] = useState('All');
   useEffect(()=>{if(!selectedRequest)return;const close=e=>{if(e.key==='Escape')setSelectedRequest(null);};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[selectedRequest]);
   const fileInputRef = useRef(null);
   const todayStr = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -29,15 +30,15 @@ const LeavePermissions = () => {
     setTimeout(() => setShowNotification(false), 3000);
   };
 
-  const load = async () => {
+  const load = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [list, stats] = await Promise.all([leavePermissionService.getMine(), leavePermissionService.getSummary()]);
       setRequests(Array.isArray(list) ? list : []); setSummary(stats || {});
-    } catch (e) { notify(e.message, 'error'); }
-    finally { setLoading(false); }
+    } catch (e) { if (!silent) notify(e.message, 'error'); }
+    finally { if (!silent) setLoading(false); }
   };
-  useEffect(() => { load(); const timer = setInterval(load, 15000); return () => clearInterval(timer); }, []);
+  useEffect(() => { load(); const timer = setInterval(()=>load(true), 15000); return () => clearInterval(timer); }, []);
 
   const calculateWorkingDays = (start, end) => {
     if (!start || !end) return 0;
@@ -98,34 +99,40 @@ const LeavePermissions = () => {
   const statusIcon = s => s === 'Approved' ? <FiCheckCircle size={14}/> : s === 'Rejected' ? <FiXCircle size={14}/> : <FiClock size={14}/>;
   const workingDaysThisMonth = useMemo(() => calculateWorkingDays(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0,10), new Date(new Date().getFullYear(), new Date().getMonth()+1, 0).toISOString().slice(0,10)), []);
 
-  return <div className="lp-page">
-    {showNotification && <div className={`lp-notification-toast ${notificationType}`}>{notificationMessage}</div>}
-    <div className="lp-header"><div><div className="lp-title">Leave &amp; Permissions</div><div className="lp-subtitle">Create requests and track Super Admin decisions</div></div><button className="lp-btn-icon" onClick={load}><FiBell size={20}/></button></div>
+  const shownRequests = requests.filter(r => requestFilter === 'All' || r.status === requestFilter);
+  const chooseTab = tab => {
+    if (saving || tab === activeTab) return;
+    if (editingRequest) resetForms();
+    setActiveTab(tab);
+  };
+  return <div className="lp-page lp-refined">
+    {showNotification && <div role={notificationType==='error'?'alert':'status'} className={`lp-notification-toast ${notificationType}`}>{notificationMessage}</div>}
+    <div className="lp-header"><div><h1 className="lp-title">Leave &amp; Permissions</h1><p className="lp-subtitle">Manage time off and track approval status.</p></div><button className="lp-btn-icon" onClick={()=>load()} disabled={loading}><FiRefreshCw size={16}/> Refresh</button></div>
     <div className="lp-summary-grid">
-      <Summary label="Leave Balance" value={`${summary?.remainingLeave ?? "—"}/${summary?.totalLeave ?? "—"}`} icon={<FiCalendar/>}/>
-      <Summary label="Leave Taken" value={summary?.usedLeave ?? "—"} icon={<FiBriefcase/>}/>
-      <Summary label="Approved Permissions" value={summary?.approvedPermissions ?? "—"} icon={<FiClock/>}/>
-      <Summary label="Working Days" value={workingDaysThisMonth} icon={<FiUser/>}/>
-      <Summary label="Pending Requests" value={summary?.pendingRequests ?? "—"} icon={<FiClock/>}/>
+      <Summary tone="wine" label="Leave Balance" value={`${summary?.remainingLeave ?? "—"}/${summary?.totalLeave ?? "—"}`} icon={<FiCalendar/>}/>
+      <Summary tone="blue" label="Leave Taken" value={summary?.usedLeave ?? "—"} icon={<FiBriefcase/>}/>
+      <Summary tone="green" label="Approved Permissions" value={summary?.approvedPermissions ?? "—"} icon={<FiClock/>}/>
+      <Summary tone="slate" label="Working Days" value={workingDaysThisMonth} icon={<FiUser/>}/>
+      <Summary tone="amber" label="Pending Requests" value={summary?.pendingRequests ?? "—"} icon={<FiClock/>}/>
     </div>
-    <div className="lp-tabs">
-      <button className={`lp-tab ${activeTab==='apply-leave'?'active':''}`} onClick={()=>setActiveTab('apply-leave')}>Apply Leave</button>
-      <button className={`lp-tab ${activeTab==='apply-permission'?'active':''}`} onClick={()=>setActiveTab('apply-permission')}>Apply Permission</button>
-      <button className={`lp-tab ${activeTab==='my-requests'?'active':''}`} onClick={()=>setActiveTab('my-requests')}>My Requests</button>
+    <div className="lp-tabs" role="tablist" aria-label="Leave and permission requests">
+      <button className={`lp-tab ${activeTab==='apply-leave'?'active':''}`} role="tab" aria-selected={activeTab==='apply-leave'} disabled={saving} onClick={()=>chooseTab('apply-leave')}><FiCalendar size={17}/> Apply Leave</button>
+      <button className={`lp-tab ${activeTab==='apply-permission'?'active':''}`} role="tab" aria-selected={activeTab==='apply-permission'} disabled={saving} onClick={()=>chooseTab('apply-permission')}><FiClock size={17}/> Apply Permission</button>
+      <button className={`lp-tab ${activeTab==='my-requests'?'active':''}`} role="tab" aria-selected={activeTab==='my-requests'} disabled={saving} onClick={()=>chooseTab('my-requests')}><FiList size={17}/> My Requests</button>
     </div>
     <div className="lp-content">
       {activeTab==='apply-leave' && <section className="lp-form-section"><h3>{editingRequest?'Edit Leave Request':'Apply Leave'}</h3><form onSubmit={submitLeave}><div className="lp-form-grid">
         <Field label="Leave Type"><select value={leaveForm.leaveType} onChange={e=>setLeaveForm({...leaveForm,leaveType:e.target.value})}><option value="annual">Annual Leave</option><option value="sick">Sick Leave</option><option value="casual">Casual Leave</option><option value="personal">Personal Leave</option><option value="medical">Medical Leave</option><option value="unpaid">Unpaid Leave</option><option value="half">Half-day Leave</option><option value="morning">Morning Leave</option><option value="afternoon">Afternoon Leave</option></select></Field>
         <Field label="From Date"><input type="date" min={todayStr} value={leaveForm.fromDate} onChange={e=>setLeaveForm({...leaveForm,fromDate:e.target.value})} required/></Field>
         <Field label="To Date"><input type="date" min={leaveForm.fromDate||todayStr} value={leaveForm.toDate} onChange={e=>setLeaveForm({...leaveForm,toDate:e.target.value})} required/></Field>
-        <Field label="Working Days"><input readOnly value={leaveForm.days||0} className="lp-input-readonly"/></Field>
+        <Field tone="slate" label="Working Days"><input readOnly value={leaveForm.days||0} className="lp-input-readonly"/></Field>
         <Field label="Reason" wide><textarea rows="3" value={leaveForm.reason} onChange={e=>setLeaveForm({...leaveForm,reason:e.target.value})} required placeholder="Enter reason..."/></Field>
         
       </div><div className="lp-form-actions"><button type="button" className="lp-btn-outline" onClick={resetForms}>Cancel</button><button className="lp-btn-primary" disabled={saving}><FiSend/> {saving?'Saving...':editingRequest?'Update Leave':'Submit Leave'}</button></div></form></section>}
       {activeTab==='apply-permission' && <section className="lp-form-section"><h3>{editingRequest?'Edit Permission Request':'Apply Permission'}</h3><form onSubmit={submitPermission}><div className="lp-form-grid">
         <Field label="Permission Type"><select value={permissionForm.permissionType} onChange={e=>setPermissionForm({...permissionForm,permissionType:e.target.value})}><option value="1_HOUR">1 Hour</option><option value="2_HOURS">2 Hours</option><option value="CUSTOM">Custom</option><option value="HALF_DAY">Half Day</option></select></Field><Field label="Date"><input type="date" min={todayStr} value={permissionForm.date} onChange={e=>setPermissionForm({...permissionForm,date:e.target.value})} required/></Field><Field label="From Time"><input type="time" value={permissionForm.fromTime} onChange={e=>setPermissionForm({...permissionForm,fromTime:e.target.value})} required/></Field><Field label="To Time"><input type="time" value={permissionForm.toTime} onChange={e=>setPermissionForm({...permissionForm,toTime:e.target.value})} required/></Field><Field label="Duration"><input readOnly value={permissionForm.duration} className="lp-input-readonly"/></Field><Field label="Reason" wide><textarea rows="3" value={permissionForm.reason} onChange={e=>setPermissionForm({...permissionForm,reason:e.target.value})} required placeholder="Enter reason..."/></Field>
       </div><div className="lp-form-actions"><button type="button" className="lp-btn-outline" onClick={resetForms}>Cancel</button><button className="lp-btn-primary" disabled={saving}><FiSend/> {saving?'Saving...':editingRequest?'Update Permission':'Submit Permission'}</button></div></form></section>}
-      {activeTab==='my-requests' && <section className="lp-form-section"><div className="lp-section-header"><h3>My Requests</h3><button className="lp-btn-outline" onClick={load}>Refresh</button></div>{loading?<p>Loading...</p>:!requests.length?<p>No requests found.</p>:<div className="lp-table-wrap"><table className="lp-table"><thead><tr><th>Type</th><th>Period</th><th>Duration</th><th>Reason</th><th>Status</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>{requests.map(r=><tr key={r.id}><td>{r.type}</td><td>{r.type==='Leave'?`${r.fromDate} → ${r.toDate}`:`${r.date} ${r.fromTime} → ${r.toTime}`}</td><td>{r.duration||'-'}</td><td>{r.reason||'-'}</td><td><span className={`lp-status ${String(r.status).toLowerCase()}`}>{statusIcon(r.status)} {r.status}</span>{r.rejectionReason&&<small className="lp-rejection">{r.rejectionReason}</small>}</td><td>{r.submittedAt?new Date(r.submittedAt).toLocaleString('en-IN'):'-'}</td><td>{r.status==='Pending'?<><button className="lp-action-btn" onClick={()=>edit(r)}>Edit</button><button className="lp-action-btn danger" onClick={()=>remove(r.id)}><FiTrash2/></button></>:<button className="lp-action-btn" onClick={()=>setSelectedRequest(r)}>View</button>}</td></tr>)}</tbody></table></div>}</section>}
+      {activeTab==='my-requests' && <section className="lp-form-section"><div className="lp-section-header"><h3>My Requests</h3><div className="lp-request-tools"><label htmlFor="lp-request-filter">Status</label><select id="lp-request-filter" value={requestFilter} onChange={e=>setRequestFilter(e.target.value)}>{['All','Pending','Approved','Rejected'].map(status=><option key={status}>{status}</option>)}</select><button className="lp-btn-outline" onClick={()=>load()} disabled={loading}><FiRefreshCw/> Refresh</button></div></div>{loading?<div className="lp-skeleton" aria-label="Loading requests"><span/><span/><span/></div>:!shownRequests.length?<div className="lp-empty-state"><FiCalendar size={30}/><strong>No {requestFilter==='All'?'':requestFilter.toLowerCase()+' '}requests</strong><p>Requests will appear here after submission.</p></div>:<div className="lp-table-wrap"><table className="lp-table"><thead><tr><th>Type</th><th>Period</th><th>Duration</th><th>Reason</th><th>Status</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>{shownRequests.map(r=><tr key={r.id}><td>{r.type}</td><td>{r.type==='Leave'?`${r.fromDate} → ${r.toDate}`:`${r.date} ${r.fromTime} → ${r.toTime}`}</td><td>{r.duration||'-'}</td><td>{r.reason||'-'}</td><td><span className={`lp-status ${String(r.status).toLowerCase()}`}>{statusIcon(r.status)} {r.status}</span>{r.rejectionReason&&<small className="lp-rejection">{r.rejectionReason}</small>}</td><td>{r.submittedAt?formatStamp(r.submittedAt):'-'}</td><td>{r.status==='Pending'?<><button className="lp-action-btn" onClick={()=>edit(r)}>Edit</button><button className="lp-action-btn danger" onClick={()=>remove(r.id)}><FiTrash2/></button></>:<button className="lp-action-btn" onClick={()=>setSelectedRequest(r)}>View</button>}</td></tr>)}</tbody></table></div>}</section>}
     </div>
     {selectedRequest && createPortal(<div className="lp-detail-backdrop" onClick={()=>setSelectedRequest(null)}>
       <section className="lp-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="lp-detail-title" onClick={e=>e.stopPropagation()}>
@@ -150,6 +157,9 @@ const LeavePermissions = () => {
 };
 
 const formatStamp = v => v ? new Date(v).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}) : "—";
-const Summary=({label,value,icon})=><div className="lp-summary-card"><div className="lp-summary-icon" style={{background:'#3498db'}}>{icon}</div><div className="lp-summary-content"><div className="lp-summary-label">{label}</div><div className="lp-summary-value">{value}</div></div></div>;
-const Field=({label,children,wide})=><div className="lp-form-group" style={wide?{gridColumn:'span 2'}:undefined}><label>{label} *</label>{children}</div>;
+const Summary=({label,value,icon,tone})=><div className={`lp-summary-card lp-tone-${tone}`}><div className="lp-summary-icon">{icon}</div><div className="lp-summary-content"><div className="lp-summary-label">{label}</div><div className="lp-summary-value">{value}</div></div></div>;
+const Field=({label,children,wide})=>{
+  const id=React.useId();
+  return <div className={`lp-form-group ${wide?'lp-field-wide':''}`}><label htmlFor={id}>{label}</label>{React.cloneElement(children,{id})}</div>;
+};
 export default LeavePermissions;

@@ -30,11 +30,13 @@ function normalizePhoneNumber(value) {
     digits = digits.slice(4);
   } else if (digits.startsWith('91') && digits.length === 12) {
     digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
   }
 
-  if (!/^[6-9]\d{9}$/.test(digits)) {
+  if (!/^[1-9]\d{9}$/.test(digits)) {
     throw new Error(
-      `Enter a valid 10-digit Indian mobile number. Received: "${String(value).trim()}".`
+      `Enter a valid 10-digit Indian phone number (with area code if required). Received: "${String(value).trim()}".`
     );
   }
 
@@ -45,6 +47,7 @@ async function request(path, options = {}) {
   const token = getAuthToken();
 
   const response = await fetch(`${API_BASE}${path}`, {
+    cache: 'no-store',
     ...options,
     headers: {
       Accept: 'application/json',
@@ -78,11 +81,10 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(
-      data?.message ||
-        data?.error ||
-        `Local SIM API request failed (${response.status})`
-    );
+    const error = new Error(data?.message || data?.error || `Local SIM API request failed (${response.status})`);
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
 
   return data;
@@ -219,10 +221,20 @@ async function companionStatus() {
   return request('/local-sim/calls/companion-status');
 }
 
+async function activeOutgoing() {
+  return request('/local-sim/calls/outgoing/active');
+}
+
+async function recoverEnded(requestId) {
+  if (!requestId) throw new Error('requestId is required.');
+  return post('/local-sim/calls/' + encodeURIComponent(requestId) + '/recover-ended', { phoneIdleConfirmed: true });
+}
+
 async function activeIncoming() {
   return request('/local-sim/calls/incoming/active');
 }
 
+async function activeIncomingMatches(id) { return request('/local-sim/calls/incoming/active/matches?requestId=' + encodeURIComponent(id)); }
 async function pendingIncoming() { return request('/local-sim/calls/incoming/pending'); }
 async function incomingHistory() { return request('/local-sim/calls/incoming/history'); }
 async function saveIncomingDisposition(id, data) {
@@ -230,10 +242,13 @@ async function saveIncomingDisposition(id, data) {
 }
 
 const localSimCallService = {
+  activeIncomingMatches,
   pendingIncoming,
   incomingHistory,
   saveIncomingDisposition,
   activeIncoming,
+  activeOutgoing,
+  recoverEnded,
   companionStatus,
   call,
   answer,

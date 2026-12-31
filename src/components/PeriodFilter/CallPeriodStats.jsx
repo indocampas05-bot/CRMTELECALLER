@@ -17,31 +17,35 @@ export const formatTalkTime = (secs) => {
 
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 
-const CallPeriodStats = ({ title = 'Call Performance', fetchStats, refreshMs = 30000 }) => {
+const CallPeriodStats = ({ title = 'Call Performance', fetchStats, refreshMs = 5000 }) => {
   const [filter, setFilter] = useState(DEFAULT_FILTER);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const seq = useRef(0);
+  const inFlight = useRef(null);
+  const [updated, setUpdated] = useState(null);
 
   const load = useCallback(async (silent = false) => {
+    const key = JSON.stringify(filter);
+    if (silent && inFlight.current === key) return;
+    inFlight.current = key;
     const mine = ++seq.current;
-    if (!silent) { setLoading(true); setStats(null); } // never show another period's numbers
+    if (!silent) { setLoading(true); setStats(null); setUpdated(null); } // never show another period's numbers
     setError('');
     try {
       const res = await fetchStats(filter);
-      if (mine === seq.current) setStats(res || {});
+      if (mine === seq.current) { setStats(res); setUpdated(new Date()); }
     } catch (e) {
       if (mine === seq.current) setError(e.message || 'Could not load call numbers');
     } finally {
-      if (mine === seq.current) setLoading(false);
+      if (mine === seq.current) { setLoading(false); inFlight.current = null; }
     }
   }, [fetchStats, filter]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    // a picked past date never changes, so only live periods auto-refresh
-    if (filter.from || !refreshMs) return undefined;
+    if (!refreshMs) return undefined;
     const t = setInterval(() => { if (!document.hidden) load(true); }, refreshMs);
     return () => clearInterval(t);
   }, [filter, load, refreshMs]);
@@ -60,7 +64,7 @@ const CallPeriodStats = ({ title = 'Call Performance', fetchStats, refreshMs = 3
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
         <div>
           <h3 style={{ margin: 0, fontSize: 16, color: '#1e1e2f' }}>{title}</h3>
-          <div style={{ fontSize: 12, color: '#6b7280' }}>{filterLabel(filter)} (Indian time)</div>
+          <div style={{ fontSize: 12, color: '#6b7280' }}>{filterLabel(filter)} (Indian time){updated && !error && " · Updated " + updated.toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"}) + " IST"}</div>
         </div>
         <PeriodFilter value={filter} onChange={setFilter} disabled={loading} />
       </div>

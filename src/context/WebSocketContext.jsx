@@ -12,6 +12,7 @@ import React, {
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import { useAuth } from './AuthContext';
+import { resolveSockJsUrl } from '../services/websocketUrl';
 
 const WebSocketContext = createContext(null);
 
@@ -45,31 +46,16 @@ export const WebSocketProvider = ({ children }) => {
   const stompClientRef = useRef(null);
   const subscriptionsRef = useRef(new Map());
   const reconnectAttempts = useRef(0);
+  const [reconnectGeneration, setReconnectGeneration] = useState(0);
 
   const maxReconnectAttempts = 10;
 
-  /*
-   * IMPORTANT:
-   *
-   * Do NOT use:
-   *
-   * https://api.indocrm.tech/ws
-   *
-   * here.
-   *
-   * Using /ws makes the browser connect to:
-   *
-   * http://localhost:5174/ws
-   *
-   * and Vite proxies it to:
-   *
-   * https://api.indocrm.tech/ws
-   *
-   */
-
-  const getWsUrl = useCallback(() => {
-    return '/ws';
-  }, []);
+  const getWsUrl = useCallback(() => resolveSockJsUrl({
+    wsBase: import.meta.env.VITE_WS_BASE,
+    apiBase: import.meta.env.VITE_API_BASE,
+    apiUrl: import.meta.env.VITE_API_URL,
+    pageOrigin: window.location.origin,
+  }), []);
 
   /*
    * Setup subscriptions
@@ -103,14 +89,9 @@ export const WebSocketProvider = ({ children }) => {
 
     subscriptionsRef.current.clear();
 
-    const destinations = [
-      '/topic/call-status',
-      '/topic/call-requests',
-      '/topic/call',
-      `/topic/call/${bridgeDeviceId}`,
-      '/user/queue/call',
-      user?.username ? `/topic/attendance/${user.username}` : null
-    ];
+    // The SIM call panel already reads authenticated per-agent REST state.
+    // Avoid subscribing the browser to legacy global call/bridge topics.
+    const destinations = [user?.username ? `/topic/attendance/${user.username}` : null];
 
     destinations.filter(Boolean).forEach((destination) => {
       const subId = `sub-${Date.now()}-${Math.random()
@@ -324,7 +305,9 @@ export const WebSocketProvider = ({ children }) => {
       return;
     }
 
-    const wsUrl = getWsUrl();
+    if (!user?.username) return;
+    let wsUrl;
+    try { wsUrl = getWsUrl(); } catch (error) { setConnectionError(error.message); return; }
 
     console.log(
       '🔌 Connecting to WebSocket:',
@@ -336,28 +319,12 @@ export const WebSocketProvider = ({ children }) => {
      */
     setConnectionError(null);
 
+    let disposed = false;
     const stompClient = new Client({
-      /*
-       * IMPORTANT:
-       *
-       * This is now /ws.
-       *
-       * Vite proxy will forward:
-       *
-       * /ws
-       *
-       * to:
-       *
-       * https://api.indocrm.tech/ws
-       */
-      webSocketFactory: () => {
-        console.log(
-          '🔌 Creating SockJS connection:',
-          wsUrl
-        );
-
-        return new SockJS(wsUrl);
-      },
+      webSocketFactory: () => new SockJS(wsUrl, null, {
+        transports: ['websocket', 'xhr-streaming', 'xhr-polling'],
+      }),
+      connectionTimeout: 12000,
 
       /*
        * STOMP debug logs
@@ -386,6 +353,8 @@ export const WebSocketProvider = ({ children }) => {
        * Successful connection
        */
       onConnect: () => {
+        if (disposed || stompClientRef.current !== stompClient) return;
+        stompClient.reconnectDelay = 5000;
         console.log(
           '✅ WebSocket connected'
         );
@@ -398,9 +367,7 @@ export const WebSocketProvider = ({ children }) => {
         /*
          * Register device
          */
-        if (user) {
-          registerDevice();
-        }
+        // This browser is not an Android bridge; the companion registers itself via REST.
 
         /*
          * Setup application subscriptions
@@ -412,6 +379,7 @@ export const WebSocketProvider = ({ children }) => {
        * Disconnect
        */
       onDisconnect: () => {
+        if (disposed || stompClientRef.current !== stompClient) return;
         console.log(
           '❌ WebSocket disconnected'
         );
@@ -424,6 +392,7 @@ export const WebSocketProvider = ({ children }) => {
        * STOMP error
        */
       onStompError: (frame) => {
+        if (disposed || stompClientRef.current !== stompClient) return;
         console.error(
           'STOMP error:',
           frame
@@ -444,6 +413,7 @@ export const WebSocketProvider = ({ children }) => {
        * WebSocket error
        */
       onWebSocketError: (error) => {
+        if (disposed || stompClientRef.current !== stompClient) return;
         console.error(
           'WebSocket error:',
           error
@@ -460,6 +430,16 @@ export const WebSocketProvider = ({ children }) => {
        * WebSocket close
        */
       onWebSocketClose: (event) => {
+        if (disposed || stompClientRef.current !== stompClient) return;
+        reconnectAttempts.current += 1;
+        if (reconnectAttempts.current >= maxReconnectAttempts) {
+          stompClient.reconnectDelay = 0;
+          // Terminate this client; resetting the delay alone leaves STOMP marked active.
+          void stompClient.deactivate();
+          setConnectionError('Live connection unavailable. Call status still uses the CRM API.');
+        } else {
+          stompClient.reconnectDelay = Math.min(30000, 5000 * reconnectAttempts.current);
+        }
         console.log(
           '🔌 WebSocket closed:',
           event
@@ -485,6 +465,7 @@ export const WebSocketProvider = ({ children }) => {
      * Cleanup function
      */
     return () => {
+      disposed = true;
       console.log(
         '🧹 Cleaning up WebSocket connection'
       );
@@ -809,6 +790,7 @@ export const WebSocketProvider = ({ children }) => {
    * Connect on mount
    */
   useEffect(() => {
+    reconnectAttempts.current = 0;
     const cleanup = connect();
 
     return () => {
@@ -816,54 +798,15 @@ export const WebSocketProvider = ({ children }) => {
         cleanup();
       }
     };
-  }, [connect]);
-
-  /*
-   * Re-register device when user changes
-   * and WebSocket is connected.
-   */
-  useEffect(() => {
-    if (user && isConnected) {
-      registerDevice();
-    }
-  }, [
-    user,
-    isConnected,
-    registerDevice
-  ]);
+  }, [connect, reconnectGeneration]);
 
   /*
    * Reconnect manually
    */
   const reconnect = useCallback(() => {
-    console.log(
-      '🔄 Manual WebSocket reconnect requested'
-    );
-
-    if (stompClientRef.current) {
-      try {
-        stompClientRef.current.deactivate();
-      } catch (error) {
-        console.error(
-          'Error deactivating previous client:',
-          error
-        );
-      }
-
-      stompClientRef.current =
-        null;
-    }
-
-    setIsConnected(false);
-    setBridgeConnected(false);
-    setConnectionError(null);
-
     reconnectAttempts.current = 0;
-
-    setTimeout(() => {
-      connect();
-    }, 500);
-  }, [connect]);
+    setReconnectGeneration(n => n + 1);
+  }, []);
 
   /*
    * Context value

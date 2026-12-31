@@ -1,7 +1,8 @@
-const API_BASE_URL =
+const API_BASE_URL = (
   import.meta.env.VITE_API_BASE ||
   import.meta.env.VITE_API_URL ||
-  'http://localhost:8080/api';
+  'https://api.indocrm.tech/api'
+).replace(/\/+$/, '');
 
 const getToken = () =>
   localStorage.getItem('token') ||
@@ -11,6 +12,7 @@ const getToken = () =>
 const request = async (url, options = {}) => {
   const token = getToken();
   const response = await fetch(`${API_BASE_URL}${url}`, {
+    cache: 'no-store',
     ...options,
     headers: {
       Accept: 'application/json',
@@ -23,7 +25,11 @@ const request = async (url, options = {}) => {
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(text || `HTTP ${response.status}`);
+    let message = text;
+    try { const data = JSON.parse(text); message = data.message || data.error || text; } catch {}
+    const error = new Error(message || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
 
   return response.status === 204 ? null : response.json();

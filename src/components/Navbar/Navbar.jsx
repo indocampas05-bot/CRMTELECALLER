@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FiBell,
   FiCheck,
@@ -19,6 +19,10 @@ const Navbar = ({ toggleSidebar }) => {
 
   const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [notificationError, setNotificationError] = useState('');
+  const [notificationsLoaded, setNotificationsLoaded] = useState(false);
+  const notificationPending = useRef(false);
+  const notificationUnavailableToken = useRef(null);
 
   const loadUser = useCallback(() => {
     try {
@@ -51,24 +55,36 @@ const Navbar = ({ toggleSidebar }) => {
     }
   }, []);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (force = false) => {
+    const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || localStorage.getItem('accessToken');
+    if (!token || notificationPending.current) return;
+    if (!force && (document.hidden || notificationUnavailableToken.current === token)) return;
+    notificationPending.current = true;
     try {
       const data = await notificationService.getNotifications();
+      if (token !== (localStorage.getItem('token') || localStorage.getItem('jwtToken') || localStorage.getItem('accessToken'))) return;
+      if (!Array.isArray(data)) throw new Error('Invalid notifications response');
       setNotifications(data);
+      setNotificationsLoaded(true);
+      setNotificationError('');
+      notificationUnavailableToken.current = null;
     } catch (e) {
-      console.error('Failed to load notifications', e);
-    }
+      if (e.status === 404) notificationUnavailableToken.current = token;
+      setNotificationError(e.status === 404 ? 'Notifications are not available on this server yet.' : 'Could not refresh notifications.');
+    } finally { notificationPending.current = false; }
   }, []);
 
   useEffect(() => {
     loadUser();
-    loadNotifications();
+    loadNotifications(true);
 
     const interval = setInterval(loadNotifications, 30000);
 
     const refresh = () => {
       loadUser();
-      loadNotifications();
+      setNotifications([]); setNotificationsLoaded(false);
+      notificationUnavailableToken.current = null;
+      loadNotifications(true);
     };
 
     window.addEventListener('auth-changed', refresh);
@@ -111,7 +127,8 @@ const Navbar = ({ toggleSidebar }) => {
         )
       );
     } catch (e) {
-      console.error(e);
+      setNotificationError(e.message || "Could not mark notification as read.");
+      loadNotifications(true);
     }
   };
 
@@ -126,7 +143,8 @@ const Navbar = ({ toggleSidebar }) => {
         }))
       );
     } catch (e) {
-      console.error(e);
+      setNotificationError(e.message || "Could not mark notification as read.");
+      loadNotifications(true);
     }
   };
 
@@ -147,9 +165,10 @@ const Navbar = ({ toggleSidebar }) => {
 
           <button
             className="nav-btn notification-btn"
-            onClick={() =>
-              setShowNotifications(prev => !prev)
-            }
+            onClick={() => {
+              if (!showNotifications) loadNotifications(true);
+              setShowNotifications(prev => !prev);
+            }}
             aria-label="Notifications"
           >
             <FiBell />
@@ -199,12 +218,15 @@ const Navbar = ({ toggleSidebar }) => {
 
               {/* Notification List */}
               <div className="notification-list">
+                {notificationError && <div className="notification-empty" role="status">
+                    <span>{notificationError}</span><button type="button" onClick={() => loadNotifications(true)}>Retry</button>
+                </div>}
 
                 {notifications.length === 0 ? (
 
                   <div className="notification-empty">
                     <FiCheckCircle />
-                    <span>No notifications</span>
+                    <span>{notificationsLoaded ? 'No notifications' : notificationError ? 'Notifications unavailable' : 'Loading notifications…'}</span>
                   </div>
 
                 ) : (

@@ -2,6 +2,45 @@ import React, { useEffect, useRef, useState } from 'react';
 import { localSimCallService as sim } from '../../services/localSimCallService';
 import './IncomingSimCall.css';
 import IncomingDisposition from './IncomingDisposition';
+import { leadService } from '../../services/leadService';
+
+function IncomingContact({ requestId }) {
+  const [open,setOpen] = useState(false), [matches,setMatches] = useState([]);
+  const [leadId,setLeadId] = useState(''), [name,setName] = useState(''), [number,setNumber] = useState('');
+  const [busy,setBusy] = useState(false), [message,setMessage] = useState('');
+  async function begin(){
+    setOpen(true);setBusy(true);setMessage('');
+    try{
+      const list = await sim.activeIncomingMatches(requestId);
+      const rows = Array.isArray(list) ? list : [];
+      setMatches(rows);setLeadId(rows.length===1 ? rows[0].leadId : '');
+      if(!rows.length) setMessage('No matching school. Use the Call Panel to select the correct school.');
+    }catch(e){setMessage(e.message || 'Could not find matching school');}
+    finally{setBusy(false);}
+  }
+  async function save(e){
+    e.preventDefault();if(!leadId || busy)return;
+    setBusy(true);setMessage('');
+    try{
+      await leadService.addNamedContact(leadId,name,number);
+      setName('');setNumber('');setMessage('Contact saved to this school.');
+    }catch(e){setMessage(e.message || 'Could not save contact');}
+    finally{setBusy(false);}
+  }
+  return <div className="incoming-contact">
+    {!open ? <button type="button" onClick={begin}>+ Add school contact</button> : <>
+      {matches.length>0 && <form onSubmit={save}>
+        <label>School<select required value={leadId} onChange={e=>setLeadId(e.target.value)}><option value="">Choose school</option>{matches.map(m=><option key={m.leadId} value={m.leadId}>{m.school || m.name} — {m.district}</option>)}</select></label>
+        <label>Contact name<input required maxLength={150} value={name} onChange={e=>setName(e.target.value)}/></label>
+        <label>Phone number<input type="tel" required maxLength={24} value={number} onChange={e=>setNumber(e.target.value)}/></label>
+        <button type="submit" disabled={busy || !leadId}> {busy?'Saving…':'Save contact'} </button>
+      </form>}
+      {message && <small role="status">{message}</small>}
+      <button type="button" disabled={busy} onClick={()=>setOpen(false)}>Close contact form</button>
+    </>}
+  </div>;
+}
+
 
 export default function IncomingSimCall() {
   const [call, setCall] = useState(null);
@@ -19,7 +58,7 @@ export default function IncomingSimCall() {
         if (!cancelled && token === localStorage.getItem("token")) {
           const next = data?.requestId ? data : null;
           if (previousCall.current && !next) {
-            window.dispatchEvent(new CustomEvent('incoming-disposition-saved'));
+            window.dispatchEvent(new CustomEvent('incoming-call-ended'));
           }
           previousCall.current = next?.requestId || null;
           setCall(next);
@@ -38,6 +77,7 @@ export default function IncomingSimCall() {
   async function run(action) {
     if (!call || busy || stale) return;
     const id = call.requestId;
+    if (action === 'recoverEnded' && !window.confirm('Check your phone: confirm only if the call is completely ended and the phone is idle.')) return;
     setBusy(true);
     setError('');
     try {
@@ -49,6 +89,7 @@ export default function IncomingSimCall() {
         throw new Error('No command was queued.');
       }
       const latest = await sim.activeIncoming();
+      if (action === 'recoverEnded' && !latest?.requestId) window.dispatchEvent(new CustomEvent('incoming-call-ended'));
       setCall(latest?.requestId ? latest : null);
     } catch (e) { setError(e.message || 'Phone command failed.'); }
     finally { setBusy(false); }
@@ -74,6 +115,9 @@ export default function IncomingSimCall() {
           <button disabled={disabled} className="danger" onClick={() => run('hangup')}>End call</button>
         </>}
       </div>
+      {call.recoveryRequired && <small>Connection interrupted. Confirm recovery only after the phone call has ended.</small>}
+      <div className="incoming-sim-actions"><button disabled={disabled} onClick={() => run('recoverEnded')}>Phone idle — clear old call</button></div>
+      {connected && !stale && <IncomingContact key={call.requestId} requestId={call.requestId}/> }
       {busy && <small role="status">Waiting for phone confirmation…</small>}
       {error && <small className="incoming-sim-error" role="alert">{error}</small>}
     </aside></>
